@@ -1,4 +1,4 @@
-local SCRIPT_VERSION = "4.3"
+local SCRIPT_VERSION = "6.1"
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
