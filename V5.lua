@@ -33,6 +33,9 @@ end
 FlingActive = false
 flingBusy = false
 currentFlingTarget = nil
+SNOW_TEX = "rbxassetid://12742996459"
+SNOW_TEX2 = "rbxassetid://104962231667573"
+TREE_TEX = "rbxassetid://11756692076"
 
 pcall(function()
     local old = getgenv().NORMALNIY_SESSION
@@ -60,8 +63,11 @@ dropdownRegistry = {}
 accentRegistry = {}
 bgRegistry = {}
 locFuncs = {}
-SAVE_FILE = "normalniy_mm2_v5_3_settings.json"
+debugLabels = {}
+SAVE_FILE = "normalniy_mm2_v5_4_1_settings.json"
 OLD_SAVE_FILES = {
+    "normalniy_mm2_v5_4_settings.json",
+    "normalniy_mm2_v5_3_settings.json",
     "normalniy_mm2_v5_2_settings.json",
     "normalniy_mm2_v5_1_settings.json",
     "normalniy_mm2_v5_final.json",
@@ -97,6 +103,7 @@ defaultSettings = {
     Tracers = false, Chams = false, Fullbright = false,
     AlwaysDay = false, AlwaysNight = false,
     FOV = 70, RealisticShaders = false, ShaderIntensity = 1,
+    ShaderPreset = "Sunrise",
     SaveSettings = initialSaveEnabled,
     Fling = false, FlingSheriff = false, FlingMurderer = false,
     FlingMurdererIfDied = false,
@@ -116,7 +123,7 @@ defaultSettings = {
     SheriffAutoKill = false,
     Tornado = false, TornadoIntensity = 1, TornadoRadius = 15,
     ChatSpam = false,
-    SpamText = "NORMALNIY MM2 V5.3 dominates this server!",
+    SpamText = "NORMALNIY MM2 V5.4.1 dominates this server!",
     FakeLag = false, FakeLagIntensity = 0.3,
     AntiAFK = false,
     PartBuilder = false, PartClickSpawn = false,
@@ -232,8 +239,6 @@ function SaveSettingsToggleFile(state)
 end
 
 function DebugOn() return _G.XenoV5.DebugMode == true end
-
--- [SEASON]
 function Season() return _G.XenoV5.SeasonMode or "Normal" end
 function IsNY() return Season() == "NewYear" end
 function NYDecorOn()
@@ -293,6 +298,7 @@ TR = {
     aday={"Always Day","Всегда день","Заўсёды дзень","Día"},
     anight={"Always Night","Всегда ночь","Заўсёды ноч","Noche"},
     shaders={"Realistic Shaders","Шейдеры","Шэйдары","Shaders"},
+    sh_preset={"Shader preset","Пресет шейдеров","Прасэт шэйдараў","Preset shader"},
     sh_int={"Shader Intensity","Сила шейдеров","Сіла шэйдараў","Intensidad"},
     fov={"Field of View","Поле зрения","Поле зроку","FOV"},
     aura={"Kill Aura (Knife)","Килл Аура (нож)","Кіл Аўра (нож)","Kill Aura"},
@@ -332,9 +338,9 @@ TR = {
     season={"Season (paths)","Сезон (пути)","Сезон (шляхі)","Temporada"},
     nydecor={"New Year decor","НГ оформление","НГ афармленне","Decor navideño"},
     debug={"Debug mode","Отладка","Адладка","Depuración"},
-    detect={"Detect script users","Искать со скриптом","Шукаць са скрыптам","Detectar usuarios"},
-    broadcast={"Broadcast presence","Показывать себя","Паказваць сябе","Anunciar presencia"},
-    sharedb={"Shared building","Общая стройка","Агульная будоўля","Construcción compartida"},
+    detect={"Detect script users","Искать со скриптом","Шукаць са скрыптам","Detectar"},
+    broadcast={"Broadcast presence","Показывать себя","Паказваць сябе","Anunciar"},
+    sharedb={"Shared building","Общая стройка","Агульная будоўля","Compartido"},
     saves={"Save Settings","Сохранять","Захоўваць","Guardar"},
     afk={"Anti-AFK","Анти-АФК","Анты-АФК","Anti-AFK"},
     wipe={"Wipe Save Data","Стереть сохранения","Сцерці захаванні","Borrar datos"},
@@ -424,7 +430,7 @@ TR = {
     tgt_dead={"TARGET DEAD","ЦЕЛЬ МЕРТВА","ЦЭЛЬ МЁРТВАЯ","MUERTO"},
     behind={"BEHIND","ЗА СПИНОЙ","ЗА СПІНОЙ","DETRÁS"},
     users_none={"nobody detected","никого не найдено","нікога не знойдзена","nadie"},
-    loaded={"loaded! System tab + debug + shared build.","загружен! Система + отладка + общая стройка.","загружаны! Сістэма + адладка + агульная будоўля.","¡cargado! Sistema + debug + compartido."},
+    loaded={"loaded! Image tree + real snowflakes.","загружен! Ёлка-картинка + настоящие снежинки.","загружаны! Ёлка-малюнак + сапраўдныя сняжынкі.","¡cargado! Árbol imagen + copos reales."},
 }
 function T(k)
     local row = TR[k]
@@ -440,6 +446,11 @@ function ApplyLanguage()
         if _G.XenoV5.Language == name then langIndex = i end
     end
     for _, fn in ipairs(locFuncs) do pcall(fn) end
+end
+function ApplyDebugVisibility()
+    for _, f in ipairs(debugLabels) do
+        pcall(function() f.Visible = DebugOn() end)
+    end
 end
 
 -- [WHITELIST]
@@ -501,9 +512,7 @@ task.spawn(function()
     end
 end)
 
--- =========================================================
--- [NM CHANNEL] presence + shared builder
--- =========================================================
+-- [NM CHANNEL]
 scriptUsers = {}
 NM_TAG = "NM2~"
 NM_ZERO = "\u{200B}\u{200C}\u{200B}"
@@ -651,9 +660,7 @@ function NM_HookPlayer(p)
         if not Alive() then return end
         if not _G.XenoV5.DetectUsers then return end
         local payload = msg:match(NM_TAG .. "(.+)$")
-        if payload then
-            NM_Handle(p, payload)
-        end
+        if payload then NM_Handle(p, payload) end
     end)
 end
 for _, p in pairs(Players:GetPlayers()) do NM_HookPlayer(p) end
@@ -857,7 +864,122 @@ function Notify(title, text, duration)
     end)
 end
 
--- [SHADERS]
+-- [SHADER PRESETS]
+function C3(t) return Color3.fromRGB(t[1], t[2], t[3]) end
+
+SHADER_PRESETS = {
+    Sunrise = {
+        clock = 5.65, lat = 35, bright = 1.45,
+        amb = {22,26,38}, out = {26,36,58},
+        diff = 0.65, spec = 0.45, soft = 0.35,
+        fogS = 0, fogE = 2500, fog = {18,22,30},
+        top = {70,90,150}, bot = {255,110,40},
+        stars = 2000, moon = 12, sun = 6, bodies = true,
+        aD = 0.45, aC = {135,150,190}, aDec = {68,78,105},
+        glare = 0.45, haze = 3.5,
+        ccC = 0.22, ccS = 0.14, ccB = -0.02, tint = {240,244,255},
+        blI = 0.35, blS = 24, blT = 2.2, ray = 0.12, dof = 0.08
+    },
+    Day = {
+        clock = 14, lat = 45, bright = 2.2,
+        amb = {120,128,140}, out = {150,165,185},
+        diff = 1, spec = 1, soft = 0.2,
+        fogS = 0, fogE = 6000, fog = {175,195,215},
+        top = {140,180,230}, bot = {200,215,235},
+        stars = 0, moon = 8, sun = 12, bodies = true,
+        aD = 0.3, aC = {190,210,235}, aDec = {120,140,170},
+        glare = 0.25, haze = 1.4,
+        ccC = 0.1, ccS = 0.1, ccB = 0.02, tint = {255,255,255},
+        blI = 0.2, blS = 20, blT = 2.6, ray = 0.08, dof = 0.04
+    },
+    Morning = {
+        clock = 7.4, lat = 30, bright = 1.7,
+        amb = {90,86,80}, out = {130,120,105},
+        diff = 0.85, spec = 0.7, soft = 0.5,
+        fogS = 0, fogE = 3200, fog = {205,190,170},
+        top = {255,190,140}, bot = {255,150,90},
+        stars = 200, moon = 6, sun = 14, bodies = true,
+        aD = 0.4, aC = {225,200,175}, aDec = {150,120,95},
+        glare = 0.6, haze = 4.5,
+        ccC = 0.16, ccS = 0.18, ccB = 0.01, tint = {255,246,235},
+        blI = 0.45, blS = 28, blT = 2.0, ray = 0.22, dof = 0.1
+    },
+    Sunset = {
+        clock = 18.1, lat = 25, bright = 1.35,
+        amb = {60,40,45}, out = {95,55,50},
+        diff = 0.7, spec = 0.6, soft = 0.45,
+        fogS = 0, fogE = 2600, fog = {90,50,55},
+        top = {120,70,140}, bot = {255,120,50},
+        stars = 900, moon = 10, sun = 16, bodies = true,
+        aD = 0.5, aC = {210,130,120}, aDec = {90,50,80},
+        glare = 0.75, haze = 5,
+        ccC = 0.26, ccS = 0.24, ccB = -0.03, tint = {255,235,225},
+        blI = 0.55, blS = 32, blT = 1.9, ray = 0.28, dof = 0.12
+    },
+    Night = {
+        clock = 0, lat = 50, bright = 0.4,
+        amb = {14,16,26}, out = {18,22,38},
+        diff = 0.25, spec = 0.35, soft = 0.6,
+        fogS = 0, fogE = 1400, fog = {8,10,18},
+        top = {30,40,80}, bot = {10,12,25},
+        stars = 5000, moon = 16, sun = 0, bodies = true,
+        aD = 0.35, aC = {60,75,120}, aDec = {20,25,45},
+        glare = 0.15, haze = 2.5,
+        ccC = 0.3, ccS = -0.05, ccB = -0.05, tint = {215,225,255},
+        blI = 0.5, blS = 30, blT = 1.7, ray = 0.03, dof = 0.14
+    },
+    DeepNight = {
+        clock = 0, lat = 0, bright = 0,
+        amb = {0,0,0}, out = {0,0,0},
+        diff = 0, spec = 0, soft = 1,
+        fogS = 0, fogE = 380, fog = {0,0,0},
+        top = {0,0,0}, bot = {0,0,0},
+        stars = 0, moon = 0, sun = 0, bodies = false,
+        aD = 0.9, aC = {0,0,0}, aDec = {0,0,0},
+        glare = 0, haze = 8,
+        ccC = 0.35, ccS = -0.4, ccB = -0.12, tint = {255,255,255},
+        blI = 0, blS = 20, blT = 4, ray = 0, dof = 0.05
+    },
+    Storm = {
+        clock = 16.5, lat = 60, bright = 0.85,
+        amb = {55,58,62}, out = {70,74,80},
+        diff = 0.5, spec = 0.55, soft = 0.8,
+        fogS = 0, fogE = 900, fog = {60,64,70},
+        top = {70,74,82}, bot = {45,48,54},
+        stars = 0, moon = 0, sun = 0, bodies = false,
+        aD = 0.75, aC = {110,116,124}, aDec = {45,48,55},
+        glare = 0.05, haze = 9,
+        ccC = 0.34, ccS = -0.25, ccB = -0.05, tint = {225,230,238},
+        blI = 0.2, blS = 26, blT = 2.4, ray = 0.02, dof = 0.16
+    },
+    Neon = {
+        clock = 0.5, lat = 20, bright = 1.1,
+        amb = {40,10,60}, out = {20,40,80},
+        diff = 0.6, spec = 0.9, soft = 0.3,
+        fogS = 0, fogE = 1600, fog = {25,5,45},
+        top = {255,40,180}, bot = {40,220,255},
+        stars = 3000, moon = 10, sun = 0, bodies = true,
+        aD = 0.5, aC = {150,60,200}, aDec = {30,120,180},
+        glare = 0.9, haze = 4,
+        ccC = 0.35, ccS = 0.45, ccB = 0, tint = {245,235,255},
+        blI = 0.95, blS = 36, blT = 1.4, ray = 0.2, dof = 0.12
+    },
+    Winter = {
+        clock = 9.5, lat = 65, bright = 1.5,
+        amb = {110,120,135}, out = {145,160,180},
+        diff = 0.9, spec = 0.85, soft = 0.65,
+        fogS = 0, fogE = 1800, fog = {200,212,228},
+        top = {190,215,245}, bot = {225,235,250},
+        stars = 0, moon = 6, sun = 10, bodies = true,
+        aD = 0.55, aC = {215,228,245}, aDec = {140,160,190},
+        glare = 0.35, haze = 6.5,
+        ccC = 0.14, ccS = -0.08, ccB = 0.03, tint = {238,246,255},
+        blI = 0.4, blS = 30, blT = 2.1, ray = 0.14, dof = 0.09
+    },
+}
+SHADER_PRESET_LIST = {"Sunrise", "Day", "Morning", "Sunset",
+    "Night", "DeepNight", "Storm", "Neon", "Winter"}
+
 shaderFolder, shaderOriginals = nil, nil
 function SetLP(p, v) pcall(function() Lighting[p] = v end) end
 
@@ -887,60 +1009,71 @@ function ApplyRealisticShaders()
     shaderFolder.Name = "NormalniyRealisticShaders"
     shaderFolder.Parent = Lighting
     pcall(function() Lighting.Technology = Enum.Technology.Future end)
+
+    local P = SHADER_PRESETS[_G.XenoV5.ShaderPreset or "Sunrise"]
+        or SHADER_PRESETS.Sunrise
     local k = math.clamp(_G.XenoV5.ShaderIntensity or 1, 0.1, 2)
-    SetLP("ClockTime", 5.65)
-    SetLP("GeographicLatitude", 35)
-    SetLP("GlobalShadows", true)
-    SetLP("Brightness", 1.2 + 0.35 * k)
-    SetLP("Ambient", Color3.fromRGB(30, 34, 46))
-    SetLP("OutdoorAmbient", Color3.fromRGB(34, 44, 68))
-    SetLP("EnvironmentDiffuseScale", 0.65 * k)
-    SetLP("EnvironmentSpecularScale", 0.45 * k)
-    SetLP("ShadowSoftness", 0.35 * k)
-    SetLP("FogStart", 0)
-    SetLP("FogEnd", 1800 + 900 * k)
-    SetLP("FogColor", Color3.fromRGB(18, 22, 30))
-    SetLP("ColorShift_Top", Color3.fromRGB(70, 90, 150))
-    SetLP("ColorShift_Bottom", Color3.fromRGB(255, 110, 40))
+    local dark = (P.bright <= 0.01)
+
+    SetLP("ClockTime", P.clock)
+    SetLP("GeographicLatitude", P.lat)
+    SetLP("GlobalShadows", not dark)
+    SetLP("Brightness", P.bright * (dark and 0 or k))
+    SetLP("Ambient", C3(P.amb))
+    SetLP("OutdoorAmbient", C3(P.out))
+    SetLP("EnvironmentDiffuseScale", P.diff * k)
+    SetLP("EnvironmentSpecularScale", P.spec * k)
+    SetLP("ShadowSoftness", P.soft)
+    SetLP("FogStart", P.fogS)
+    SetLP("FogEnd", math.max(120, P.fogE / math.max(k, 0.2)))
+    SetLP("FogColor", C3(P.fog))
+    SetLP("ColorShift_Top", C3(P.top))
+    SetLP("ColorShift_Bottom", C3(P.bot))
+
     local sky = Instance.new("Sky")
     sky.Name = "RealisticSky"
     pcall(function()
-        sky.StarCount = math.floor(2000 * k)
-        sky.MoonAngularSize = 12
-        sky.SunAngularSize = 6
-        sky.CelestialBodiesShown = true
+        sky.StarCount = math.floor(P.stars * k)
+        sky.MoonAngularSize = P.moon
+        sky.SunAngularSize = P.sun
+        sky.CelestialBodiesShown = P.bodies
     end)
     sky.Parent = shaderFolder
+
     local at = Instance.new("Atmosphere")
     at.Name = "RealisticAtmosphere"
-    at.Density = 0.45 * k
+    at.Density = math.clamp(P.aD * k, 0, 1)
     at.Offset = 0.12
-    at.Color = Color3.fromRGB(135, 150, 190)
-    at.Decay = Color3.fromRGB(68, 78, 105)
-    at.Glare = 0.45 * k
-    at.Haze = 3.5 * k
+    at.Color = C3(P.aC)
+    at.Decay = C3(P.aDec)
+    at.Glare = P.glare * k
+    at.Haze = math.clamp(P.haze * k, 0, 10)
     at.Parent = shaderFolder
+
     local cc = Instance.new("ColorCorrectionEffect")
     cc.Name = "RealisticColorCorrection"
-    cc.Contrast = 0.22 * k
-    cc.Saturation = 0.14 * k
-    cc.Brightness = -0.02 * k
-    cc.TintColor = Color3.fromRGB(240, 244, 255)
+    cc.Contrast = P.ccC * k
+    cc.Saturation = P.ccS * k
+    cc.Brightness = P.ccB * k
+    cc.TintColor = C3(P.tint)
     cc.Parent = shaderFolder
+
     local bl = Instance.new("BloomEffect")
     bl.Name = "RealisticBloom"
-    bl.Intensity = 0.35 * k
-    bl.Size = 24
-    bl.Threshold = 2.2
+    bl.Intensity = P.blI * k
+    bl.Size = P.blS
+    bl.Threshold = P.blT
     bl.Parent = shaderFolder
+
     local sr = Instance.new("SunRaysEffect")
     sr.Name = "RealisticSunRays"
-    sr.Intensity = 0.12 * k
-    sr.Spread = 0.8
+    sr.Intensity = P.ray * k
+    sr.Spread = 0.85
     sr.Parent = shaderFolder
+
     local dof = Instance.new("DepthOfFieldEffect")
     dof.Name = "RealisticDepthOfField"
-    dof.FarIntensity = 0.08 * k
+    dof.FarIntensity = P.dof * k
     dof.FocusDistance = 30
     dof.InFocusRadius = 22
     dof.NearIntensity = 0.05 * k
@@ -961,11 +1094,12 @@ end
 if _G.XenoV5.RealisticShaders then ApplyRealisticShaders() end
 
 -- [GUI BASE]
-uiName = "NormalniyMM2V5_3"
+uiName = "NormalniyMM2V5_4_1"
 for _, name in pairs({"XenoV5_Titan_Pro", "NormalniyMM2V5_5",
     "NormalniyMM2V4_0", "NormalniyMM2V4_1", "NormalniyMM2V4_2",
     "NormalniyMM2V4_3", "NormalniyMM2V4_4", "NormalniyMM2V5_Final",
     "NormalniyMM2V5_1", "NormalniyMM2V5_2", "NormalniyMM2V5_3",
+    "NormalniyMM2V5_4", "NormalniyMM2V5_4_1",
     "NormalniyThreat", "NormalniyVoteMaster"}) do
     if CoreGui:FindFirstChild(name) then CoreGui[name]:Destroy() end
     if player.PlayerGui:FindFirstChild(name) then
@@ -1094,13 +1228,14 @@ function NextOrder(parent)
 end
 
 -- =========================================================
--- [NEW YEAR DECOR — real visuals]
+-- [NEW YEAR DECOR — IMAGE TREE + IMAGE SNOWFLAKES]
 -- =========================================================
 nyFolder, nySnowPart = nil, nil
 nyGarland, nyGradient = nil, nil
 nyBulbs = {}
 nyUiSnow, nyFlakes = nil, {}
 nyIceTop, nyIceSide = nil, nil
+nyTree, nyTreeGlow, nyTreeImg = nil, nil, nil
 nyPulseOn = false
 
 function RemoveNewYear()
@@ -1121,12 +1256,82 @@ function RemoveNewYear()
         pcall(function() nyUiSnow:Destroy() end)
         nyUiSnow = nil
     end
+    if nyTree then
+        pcall(function() nyTree:Destroy() end)
+        nyTree = nil
+    end
     if nyIceTop then pcall(function() nyIceTop:Destroy() end) nyIceTop = nil end
     if nyIceSide then pcall(function() nyIceSide:Destroy() end) nyIceSide = nil end
     nyBulbs = {}
     nyFlakes = {}
+    nyTreeGlow = nil
+    nyTreeImg = nil
     nyPulseOn = false
     stroke.Thickness = 2
+end
+
+function BuildChristmasTree()
+    nyTree = Instance.new("Frame", main)
+    nyTree.Name = "NYTree"
+    nyTree.Size = UDim2.new(0, 150, 0, 118)
+    nyTree.Position = UDim2.new(0, 5, 1, -124)
+    nyTree.BackgroundTransparency = 1
+    nyTree.ZIndex = 7
+    nyTree.Active = false
+
+    nyTreeGlow = Instance.new("Frame", nyTree)
+    nyTreeGlow.Name = "TreeGlow"
+    nyTreeGlow.Size = UDim2.new(0, 118, 0, 106)
+    nyTreeGlow.Position = UDim2.new(0.5, -59, 0, 8)
+    nyTreeGlow.BackgroundColor3 = Color3.fromRGB(80, 255, 150)
+    nyTreeGlow.BackgroundTransparency = 0.88
+    nyTreeGlow.BorderSizePixel = 0
+    nyTreeGlow.ZIndex = 7
+    Instance.new("UICorner", nyTreeGlow).CornerRadius = UDim.new(1, 0)
+
+    local glow2 = Instance.new("Frame", nyTree)
+    glow2.Name = "TreeGlowInner"
+    glow2.Size = UDim2.new(0, 86, 0, 82)
+    glow2.Position = UDim2.new(0.5, -43, 0, 20)
+    glow2.BackgroundColor3 = Color3.fromRGB(170, 255, 205)
+    glow2.BackgroundTransparency = 0.9
+    glow2.BorderSizePixel = 0
+    glow2.ZIndex = 7
+    Instance.new("UICorner", glow2).CornerRadius = UDim.new(1, 0)
+
+    nyTreeImg = Instance.new("ImageLabel", nyTree)
+    nyTreeImg.Name = "TreeImage"
+    nyTreeImg.BackgroundTransparency = 1
+    nyTreeImg.Image = TREE_TEX
+    nyTreeImg.ScaleType = Enum.ScaleType.Fit
+    nyTreeImg.Size = UDim2.new(0, 104, 0, 104)
+    nyTreeImg.Position = UDim2.new(0.5, -52, 0, 8)
+    nyTreeImg.ZIndex = 8
+    nyTreeImg.ImageColor3 = Color3.new(1, 1, 1)
+
+    task.spawn(function()
+        local phase = 0
+        while Alive() and nyTree and nyTree.Parent do
+            phase = phase + 1
+            local soft = (phase % 2 == 0)
+            if nyTreeGlow and nyTreeGlow.Parent then
+                TweenService:Create(nyTreeGlow, TweenInfo.new(1.2), {
+                    BackgroundTransparency = soft and 0.93 or 0.8
+                }):Play()
+            end
+            if glow2 and glow2.Parent then
+                TweenService:Create(glow2, TweenInfo.new(1.2), {
+                    BackgroundTransparency = soft and 0.94 or 0.86
+                }):Play()
+            end
+            if nyTreeImg and nyTreeImg.Parent then
+                TweenService:Create(nyTreeImg, TweenInfo.new(1.2), {
+                    ImageTransparency = soft and 0.06 or 0
+                }):Play()
+            end
+            task.wait(1.25)
+        end
+    end)
 end
 
 function ApplyNewYear()
@@ -1144,20 +1349,21 @@ function ApplyNewYear()
     nySnowPart.CanCollide = false
     nySnowPart.CanQuery = false
     nySnowPart.Parent = nyFolder
+
     local em = Instance.new("ParticleEmitter")
-    em.Texture = "rbxassetid://1274299650112742996459"
-    em.Color = ColorSequence.new(Color3.new(1, 1, 1))
+    em.Texture = SNOW_TEX2
+    em.Color = ColorSequence.new(Color3.fromRGB(240, 248, 255))
     em.Size = NumberSequence.new({
-        NumberSequenceKeypoint.new(0, 0.24),
-        NumberSequenceKeypoint.new(1, 0.12)
+        NumberSequenceKeypoint.new(0, 0.34),
+        NumberSequenceKeypoint.new(1, 0.2)
     })
     em.Transparency = NumberSequence.new({
-        NumberSequenceKeypoint.new(0, 0.1),
+        NumberSequenceKeypoint.new(0, 0.08),
         NumberSequenceKeypoint.new(0.8, 0.35),
         NumberSequenceKeypoint.new(1, 1)
     })
     em.Lifetime = NumberRange.new(8, 12)
-    em.Rate = 190
+    em.Rate = 130
     em.Speed = NumberRange.new(0, 1)
     em.Acceleration = Vector3.new(1.5, -7, 0.8)
     em.Drag = 1.8
@@ -1165,8 +1371,34 @@ function ApplyNewYear()
     em.RotSpeed = NumberRange.new(-50, 50)
     em.EmissionDirection = Enum.NormalId.Bottom
     em.SpreadAngle = Vector2.new(180, 180)
-    em.LightEmission = 0.4
+    em.LightEmission = 0.45
+    em.LightInfluence = 0
     em.Parent = nySnowPart
+
+    local em2 = Instance.new("ParticleEmitter")
+    em2.Texture = SNOW_TEX
+    em2.Color = ColorSequence.new(Color3.fromRGB(235, 245, 255))
+    em2.Size = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0.55),
+        NumberSequenceKeypoint.new(1, 0.35)
+    })
+    em2.Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0.05),
+        NumberSequenceKeypoint.new(0.85, 0.3),
+        NumberSequenceKeypoint.new(1, 1)
+    })
+    em2.Lifetime = NumberRange.new(9, 14)
+    em2.Rate = 45
+    em2.Speed = NumberRange.new(0, 0.6)
+    em2.Acceleration = Vector3.new(1.2, -5.5, 0.6)
+    em2.Drag = 2.2
+    em2.Rotation = NumberRange.new(0, 360)
+    em2.RotSpeed = NumberRange.new(-70, 70)
+    em2.EmissionDirection = Enum.NormalId.Bottom
+    em2.SpreadAngle = Vector2.new(180, 180)
+    em2.LightEmission = 0.55
+    em2.LightInfluence = 0
+    em2.Parent = nySnowPart
 
     nyIceTop = Instance.new("UIGradient", topBar)
     nyIceTop.Color = ColorSequence.new({
@@ -1237,18 +1469,18 @@ function ApplyNewYear()
     nyUiSnow.Size = UDim2.new(1, 0, 1, 0)
     nyUiSnow.BackgroundTransparency = 1
     nyUiSnow.ClipsDescendants = true
-    nyUiSnow.ZIndex = 8
+    nyUiSnow.ZIndex = 9
     nyUiSnow.Active = false
-    for i = 1, 22 do
-        local f = Instance.new("TextLabel", nyUiSnow)
+    for i = 1, 24 do
+        local f = Instance.new("ImageLabel", nyUiSnow)
         f.BackgroundTransparency = 1
-        f.Text = (i % 3 == 0) and "❅" or ((i % 3 == 1) and "❄" or "•")
-        f.TextColor3 = Color3.fromRGB(225, 240, 255)
-        f.TextTransparency = 0.25 + math.random() * 0.4
-        f.Font = Enum.Font.GothamBold
-        f.TextSize = math.random(8, 16)
-        f.Size = UDim2.new(0, 18, 0, 18)
-        f.ZIndex = 8
+        f.Image = (i % 2 == 0) and SNOW_TEX or SNOW_TEX2
+        f.ImageColor3 = Color3.fromRGB(238, 247, 255)
+        f.ImageTransparency = 0.12 + math.random() * 0.35
+        f.ScaleType = Enum.ScaleType.Fit
+        local sz = math.random(11, 20)
+        f.Size = UDim2.new(0, sz, 0, sz)
+        f.ZIndex = 9
         f.Rotation = math.random(0, 360)
         table.insert(nyFlakes, {
             gui = f,
@@ -1282,6 +1514,8 @@ function ApplyNewYear()
             task.wait(0.03)
         end
     end)
+
+    BuildChristmasTree()
 
     nyGradient = Instance.new("UIGradient", stroke)
     nyGradient.Color = ColorSequence.new({
@@ -1867,7 +2101,6 @@ function CreateInfoLabel(parent, height, debugOnly)
     Instance.new("UICorner", f).CornerRadius = UDim.new(0, 6)
     RegisterBG(f, 0.1)
     if debugOnly then
-        debugLabels = debugLabels or {}
         table.insert(debugLabels, f)
         f.Visible = DebugOn()
     end
@@ -1888,14 +2121,7 @@ function CreateListFrame(parent)
     return f
 end
 
-debugLabels = {}
-function ApplyDebugVisibility()
-    for _, f in ipairs(debugLabels) do
-        pcall(function() f.Visible = DebugOn() end)
-    end
-end
-
--- [UNIVERSAL FINDER + SEASON PATHS]
+-- [FINDER + SEASON PATHS]
 findCache = {}
 function FindAny(name, ttl)
     local now = tick()
@@ -2690,7 +2916,7 @@ function TeleportToSpawns(filter, okText, failText)
     Notify("NORMALNIY", okText .. " [" .. Season() .. "]", 2)
 end
 
--- [BUILDER — shared]
+-- [BUILDER SHARED]
 PART_COLORS = {
     Red = Color3.fromRGB(255, 60, 60), Blue = Color3.fromRGB(60, 140, 255),
     Green = Color3.fromRGB(60, 255, 140), Yellow = Color3.fromRGB(255, 230, 60),
@@ -2774,9 +3000,7 @@ function ClearAllParts()
     GetSharedFolder():ClearAllChildren()
     sharedPartsById = {}
     lastBuiltId = nil
-    if _G.XenoV5.SharedBuilder then
-        NM_Send("B|c|all")
-    end
+    if _G.XenoV5.SharedBuilder then NM_Send("B|c|all") end
 end
 
 -- [VOTE MASTER]
@@ -3307,6 +3531,10 @@ CreateToggle(tabVisuals, "anight", "AlwaysNight")
 CreateToggle(tabVisuals, "shaders", "RealisticShaders", function(state)
     if state then ApplyRealisticShaders() else RemoveRealisticShaders() end
 end)
+CreateDropdown(tabVisuals, "sh_preset", "ShaderPreset",
+    SHADER_PRESET_LIST, "Sunrise", function()
+        if _G.XenoV5.RealisticShaders then ApplyRealisticShaders() end
+    end)
 CreateSlider(tabVisuals, "sh_int", "ShaderIntensity", 0.1, 2, 1, 1, function()
     if _G.XenoV5.RealisticShaders then ApplyRealisticShaders() end
 end)
@@ -3608,7 +3836,6 @@ Players.PlayerRemoving:Connect(function(p)
     if RefreshThreatUI then pcall(RefreshThreatUI) end
 end)
 
--- [SYSTEM TAB: Interface + System + Users]
 local usersInfo = nil
 CreateSection(tabSystem, "s_iface")
 CreateDropdown(tabSystem, "lang", "Language", LANG_LIST, "English",
@@ -3675,6 +3902,7 @@ CreateButton(tabSystem, "wipe", function()
     ApplyOpacity()
     ApplyScale()
     ApplyBlur(_G.XenoV5.MenuBlur)
+    if _G.XenoV5.RealisticShaders then ApplyRealisticShaders() end
     if RefreshWhitelistUI then pcall(RefreshWhitelistUI) end
     if RefreshThreatUI then pcall(RefreshThreatUI) end
     if RefreshVoteLists then pcall(RefreshVoteLists) end
@@ -3714,12 +3942,9 @@ CreateToggle(tabBuilder, "pb_click", "PartClickSpawn")
 CreateToggle(tabBuilder, "pb_col", "PartCollide")
 CreateToggle(tabBuilder, "pb_anch", "PartAnchored")
 CreateSection(tabBuilder, "s_pset")
-CreateDropdown(tabBuilder, "pb_type", "PartType",
-    PART_TYPE_LIST, "Block")
-CreateDropdown(tabBuilder, "pb_color", "PartColor",
-    PART_COLOR_LIST, "Red")
-CreateDropdown(tabBuilder, "pb_mat", "PartMaterial",
-    PART_MAT_LIST, "Plastic")
+CreateDropdown(tabBuilder, "pb_type", "PartType", PART_TYPE_LIST, "Block")
+CreateDropdown(tabBuilder, "pb_color", "PartColor", PART_COLOR_LIST, "Red")
+CreateDropdown(tabBuilder, "pb_mat", "PartMaterial", PART_MAT_LIST, "Plastic")
 CreateSlider(tabBuilder, "pb_size", "PartSize", 1, 20, 4, 0)
 CreateSlider(tabBuilder, "pb_tr", "PartTransparency", 0, 100, 0, 0)
 CreateSection(tabBuilder, "s_act")
