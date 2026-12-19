@@ -5257,7 +5257,7 @@ SetupDeathListenerForChar(player.Character)
 -- [NET + CHAT v2] только для тех, у кого скрипт, через релей
 -- МЕНЯЕШЬ ОДНУ СТРОКУ: NM_URL. Комната общая, кодов нет.
 -- =========================================================
-NM_URL = "https://ТВОЙ_НИК.pythonanywhere.com"
+NM_URL = "https://mm2normalniyhub.pythonanywhere.com/"
 NM_ROOM = "normalniy-global"
 NM_HTTP = request or http_request or (syn and syn.request)
 NM_ID = tostring(player.UserId) .. "_" .. tostring(math.random(1000, 9999))
