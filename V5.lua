@@ -1,4 +1,4 @@
-SCRIPT_VERSION = "6.2"
+SCRIPT_VERSION = "6.3"
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -64,14 +64,14 @@ accentRegistry = {}
 bgRegistry = {}
 locFuncs = {}
 debugLabels = {}
-SAVE_FILE = "normalniy_mm2_v5_4_1_settings.json"
+SAVE_FILE = "normalniy_mm2_v5_4_2_settings.json"
 OLD_SAVE_FILES = {
+    "normalniy_mm2_v5_4_1_settings.json",
     "normalniy_mm2_v5_4_settings.json",
     "normalniy_mm2_v5_3_settings.json",
     "normalniy_mm2_v5_2_settings.json",
     "normalniy_mm2_v5_1_settings.json",
     "normalniy_mm2_v5_final.json",
-    "normalniy_mm2_v4_4_settings.json",
     "normalniy_mm2_v5_5_settings.json",
     "xeno_v5_settings.json",
 }
@@ -92,6 +92,7 @@ initialSaveEnabled = LoadSaveEnabled()
 
 defaultSettings = {
     Language = "English",
+    MenuKey = "F4",
     SeasonMode = "Normal",
     NewYearDecor = true,
     DebugMode = false,
@@ -123,7 +124,7 @@ defaultSettings = {
     SheriffAutoKill = false,
     Tornado = false, TornadoIntensity = 1, TornadoRadius = 15,
     ChatSpam = false,
-    SpamText = "NORMALNIY MM2 V5.4.1 dominates this server!",
+    SpamText = "NORMALNIY MM2 V5.4.2 dominates this server!",
     FakeLag = false, FakeLagIntensity = 0.3,
     AntiAFK = false,
     PartBuilder = false, PartClickSpawn = false,
@@ -288,6 +289,8 @@ TR = {
     s_vote={"Vote Master","Мастер голосования","Майстар галасавання","Votos"},
     s_fk={"Fake Knife","Фейк нож","Фэйк нож","Cuchillo falso"},
     s_ext={"External injects","Внешние инжекты","Знешнія інжекты","Injects"},
+    menu_key={"Menu key","Клавиша меню","Клавіша меню","Tecla menú"},
+    key_reserved={"Key reserved for menu","Клавиша занята меню","Клавіша занятая меню","Tecla reservada"},
     esp_m={"Murderer ESP","ESP Убийца","ESP Забойца","ESP Asesino"},
     esp_s={"Sheriff ESP","ESP Шериф","ESP Шэрыф","ESP Sheriff"},
     esp_i={"Innocent ESP","ESP невиновных","ESP невінаватых","ESP Inocentes"},
@@ -430,7 +433,7 @@ TR = {
     tgt_dead={"TARGET DEAD","ЦЕЛЬ МЕРТВА","ЦЭЛЬ МЁРТВАЯ","MUERTO"},
     behind={"BEHIND","ЗА СПИНОЙ","ЗА СПІНОЙ","DETRÁS"},
     users_none={"nobody detected","никого не найдено","нікога не знойдзена","nadie"},
-    loaded={"loaded! Image tree + real snowflakes.","загружен! Ёлка-картинка + настоящие снежинки.","загружаны! Ёлка-малюнак + сапраўдныя сняжынкі.","¡cargado! Árbol imagen + copos reales."},
+    loaded={"loaded! Menu key rebind + knife dedupe.","загружен! Переназначение клавиши + фикс ножей.","загружаны! Пераназначэнне клавішы + фікс нажа.","¡cargado! Tecla reasignable + fix cuchillos."},
 }
 function T(k)
     local row = TR[k]
@@ -1094,12 +1097,12 @@ end
 if _G.XenoV5.RealisticShaders then ApplyRealisticShaders() end
 
 -- [GUI BASE]
-uiName = "NormalniyMM2V5_4_1"
+uiName = "NormalniyMM2V5_4_2"
 for _, name in pairs({"XenoV5_Titan_Pro", "NormalniyMM2V5_5",
     "NormalniyMM2V4_0", "NormalniyMM2V4_1", "NormalniyMM2V4_2",
     "NormalniyMM2V4_3", "NormalniyMM2V4_4", "NormalniyMM2V5_Final",
     "NormalniyMM2V5_1", "NormalniyMM2V5_2", "NormalniyMM2V5_3",
-    "NormalniyMM2V5_4", "NormalniyMM2V5_4_1",
+    "NormalniyMM2V5_4", "NormalniyMM2V5_4_1", "NormalniyMM2V5_4_2",
     "NormalniyThreat", "NormalniyVoteMaster"}) do
     if CoreGui:FindFirstChild(name) then CoreGui[name]:Destroy() end
     if player.PlayerGui:FindFirstChild(name) then
@@ -1147,10 +1150,13 @@ title.TextXAlignment = Enum.TextXAlignment.Left
 title.ZIndex = 3
 RegisterAccent(title, "TextColor3")
 Loc(function()
+    local mk = tostring(_G.XenoV5.MenuKey or "F4")
     if NYDecorOn() then
-        title.Text = "🎄 NORMALNIY MM2 V" .. SCRIPT_VERSION .. " ❄"
+        title.Text = "🎄 NORMALNIY MM2 V" .. SCRIPT_VERSION
+            .. "  [" .. mk .. "] ❄"
     else
         title.Text = "NORMALNIY MM2 V" .. SCRIPT_VERSION
+            .. "  [" .. mk .. "]"
     end
 end)
 
@@ -1227,9 +1233,7 @@ function NextOrder(parent)
     return n
 end
 
--- =========================================================
--- [NEW YEAR DECOR — IMAGE TREE + IMAGE SNOWFLAKES]
--- =========================================================
+-- [NEW YEAR DECOR]
 nyFolder, nySnowPart = nil, nil
 nyGarland, nyGradient = nil, nil
 nyBulbs = {}
@@ -1583,9 +1587,94 @@ function CancelBinding(entry)
     UpdateKeybindText(entry)
 end
 
+-- =========================================================
+-- [MENU KEY: отдельный надёжный обработчик]
+-- =========================================================
+menuKeyBinding = false
+menuKeyBtn = nil
+lastMenuToggle = 0
+
+function GetMenuKeyCode()
+    local nm = tostring(_G.XenoV5.MenuKey or "F4")
+    local okK, k = pcall(function() return Enum.KeyCode[nm] end)
+    if okK and k and k ~= Enum.KeyCode.Unknown then return k end
+    return Enum.KeyCode.F4
+end
+
+function IsSafeMenuKey(k)
+    local n = k.Name
+    if n:match("^F%d+$") then return true end
+    if n == "RightShift" or n == "LeftShift" then return true end
+    if n == "RightControl" or n == "LeftControl" then return true end
+    if n == "RightAlt" or n == "LeftAlt" then return true end
+    if n == "Insert" or n == "Home" or n == "End" then return true end
+    if n == "PageUp" or n == "PageDown" or n == "Tab" then return true end
+    if n == "BackQuote" or n == "Backslash" then return true end
+    return false
+end
+
+function UpdateMenuKeyBtn()
+    if menuKeyBtn and menuKeyBtn.Parent then
+        menuKeyBtn.Text = "[" .. tostring(_G.XenoV5.MenuKey or "F4") .. "]"
+    end
+end
+
+function ToggleMenu()
+    local now = tick()
+    if now - lastMenuToggle < 0.2 then return end
+    lastMenuToggle = now
+    if not screenGui or not screenGui.Parent then return end
+    if not main or not main.Parent then return end
+    main.Visible = not main.Visible
+    if main.Visible then
+        pcall(function()
+            local tb = UserInputService:GetFocusedTextBox()
+            if tb then tb:ReleaseFocus() end
+        end)
+    end
+end
+
+UserInputService.InputBegan:Connect(function(input, gp)
+    if not Alive() then return end
+    if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+    local key = input.KeyCode
+    if key == Enum.KeyCode.Unknown then return end
+
+    if menuKeyBinding then
+        if key == Enum.KeyCode.Escape then
+            menuKeyBinding = false
+        else
+            _G.XenoV5.MenuKey = key.Name
+            menuKeyBinding = false
+            RequestSave()
+            ApplyLanguage()
+        end
+        pcall(function()
+            menuKeyBtn.BackgroundColor3 = Color3.fromRGB(18, 18, 18)
+            menuKeyBtn.TextColor3 = GetAccent()
+        end)
+        UpdateMenuKeyBtn()
+        return
+    end
+
+    if key ~= GetMenuKeyCode() then return end
+    if activeBinding then return end
+
+    local focused = nil
+    pcall(function() focused = UserInputService:GetFocusedTextBox() end)
+    if focused and not IsSafeMenuKey(key) then return end
+
+    ToggleMenu()
+end)
+
 UserInputService.InputBegan:Connect(function(input, gp)
     if not Alive() then return end
     if gp then return end
+    if menuKeyBinding then return end
+    if input.UserInputType == Enum.UserInputType.Keyboard
+        and input.KeyCode == GetMenuKeyCode() then
+        return
+    end
     local focused = nil
     pcall(function() focused = UserInputService:GetFocusedTextBox() end)
     if focused then return end
@@ -1603,6 +1692,9 @@ UserInputService.InputBegan:Connect(function(input, gp)
                 end)
                 UpdateKeybindText(entry)
                 RequestSave()
+            elseif key == GetMenuKeyCode() then
+                Notify("NORMALNIY", T("key_reserved"), 3)
+                CancelBinding(entry)
             elseif key ~= Enum.KeyCode.Unknown then
                 for _, o in pairs(keybindRegistry) do
                     if o ~= entry and o.key == key then
@@ -1624,23 +1716,16 @@ UserInputService.InputBegan:Connect(function(input, gp)
         end
         return
     end
-    local keyHandled = false
     if input.UserInputType == Enum.UserInputType.Keyboard then
         for _, e in pairs(keybindRegistry) do
-            if e.key and input.KeyCode == e.key then
-                keyHandled = true
+            if e.key and input.KeyCode == e.key
+                and e.key ~= GetMenuKeyCode() then
                 if e.type == "toggle" then
                     SetFlag(e.flag, not _G.XenoV5[e.flag])
                 elseif e.type == "action" and e.callback then
                     pcall(e.callback)
                 end
             end
-        end
-    end
-    if not keyHandled then
-        if input.KeyCode == Enum.KeyCode.RightShift
-            or input.KeyCode == Enum.KeyCode.F4 then
-            main.Visible = not main.Visible
         end
     end
     if input.KeyCode == Enum.KeyCode.Space and _G.XenoV5.InfJump then
@@ -2119,6 +2204,47 @@ function CreateListFrame(parent)
     l.Padding = UDim.new(0, 5)
     l.SortOrder = Enum.SortOrder.LayoutOrder
     return f
+end
+
+function CreateMenuKeyRow(parent)
+    local host = GetHost(parent)
+    local ws = (host == parent) and 0.95 or 1
+    local frame = Instance.new("Frame", host)
+    frame.LayoutOrder = NextOrder(host)
+    frame.Size = UDim2.new(ws, 0, 0, 40)
+    frame.BackgroundColor3 = Color3.fromRGB(22, 22, 22)
+    frame.BackgroundTransparency = 0.05
+    frame.BorderSizePixel = 0
+    Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
+    RegisterBG(frame, 0.05)
+    local label = Instance.new("TextLabel", frame)
+    label.Size = UDim2.new(1, -140, 1, 0)
+    label.Position = UDim2.new(0, 12, 0, 0)
+    label.BackgroundTransparency = 1
+    label.TextColor3 = Color3.new(0.95, 0.95, 0.95)
+    label.Font = Enum.Font.Gotham
+    label.TextSize = 12
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    Loc(function() label.Text = T("menu_key") end)
+    menuKeyBtn = Instance.new("TextButton", frame)
+    menuKeyBtn.Size = UDim2.new(0, 110, 0, 24)
+    menuKeyBtn.Position = UDim2.new(1, -122, 0.5, -12)
+    menuKeyBtn.BackgroundColor3 = Color3.fromRGB(18, 18, 18)
+    menuKeyBtn.TextColor3 = GetAccent()
+    menuKeyBtn.Font = Enum.Font.GothamBold
+    menuKeyBtn.TextSize = 10
+    menuKeyBtn.BorderSizePixel = 0
+    Instance.new("UICorner", menuKeyBtn).CornerRadius = UDim.new(0, 5)
+    RegisterAccent(menuKeyBtn, "TextColor3")
+    UpdateMenuKeyBtn()
+    menuKeyBtn.MouseButton1Click:Connect(function()
+        if not Alive() then return end
+        menuKeyBinding = true
+        menuKeyBtn.Text = "[ Press ]"
+        menuKeyBtn.BackgroundColor3 = Color3.fromRGB(0, 200, 100)
+        menuKeyBtn.TextColor3 = Color3.new(0, 0, 0)
+    end)
+    return frame
 end
 
 -- [FINDER + SEASON PATHS]
@@ -3225,7 +3351,9 @@ task.spawn(function()
     end
 end)
 
--- [FAKE KNIFE]
+-- =========================================================
+-- [FAKE KNIFE — DEDUPE FIX]
+-- =========================================================
 fakeTool, fakeAnim, fakeTrack = nil, nil, nil
 foundAnims = {}
 shoulderMotor, shoulderBaseC0 = nil, nil
@@ -3292,17 +3420,82 @@ function SwingFake()
     end
 end
 
+function CollectFakeTools()
+    local equipped, inBag = {}, {}
+    local c = player.Character
+    local bp = player:FindFirstChild("Backpack")
+    local sg = player:FindFirstChild("StarterGear")
+    if c then
+        for _, t in pairs(c:GetChildren()) do
+            if t:IsA("Tool") and IsFakeTool(t) then
+                table.insert(equipped, t)
+            end
+        end
+    end
+    if bp then
+        for _, t in pairs(bp:GetChildren()) do
+            if t:IsA("Tool") and IsFakeTool(t) then
+                table.insert(inBag, t)
+            end
+        end
+    end
+    if sg then
+        for _, t in pairs(sg:GetChildren()) do
+            if t:IsA("Tool") and IsFakeTool(t) then
+                table.insert(inBag, t)
+            end
+        end
+    end
+    local all = {}
+    for _, t in ipairs(equipped) do table.insert(all, t) end
+    for _, t in ipairs(inBag) do table.insert(all, t) end
+    return all
+end
+
+function HookFakeTool(t)
+    local okH, hooked = pcall(function()
+        return t:GetAttribute("NormalniyHooked")
+    end)
+    if okH and hooked == true then return end
+    pcall(function() t:SetAttribute("NormalniyHooked", true) end)
+    t.Activated:Connect(function()
+        if Alive() then SwingFake() end
+    end)
+end
+
 function GiveFakeKnife(state)
+    local existing = CollectFakeTools()
     if not state then
-        if fakeTool then pcall(function() fakeTool:Destroy() end) end
+        for _, t in ipairs(existing) do
+            pcall(function() t:Destroy() end)
+        end
         fakeTool = nil
         if fakeTrack then pcall(function() fakeTrack:Stop() end) end
         fakeTrack = nil
         return
     end
-    if fakeTool and fakeTool.Parent then return end
+
+    local desiredName = tostring(_G.XenoV5.FakeKnifeName or "Knife")
+    local keep = nil
+    for _, t in ipairs(existing) do
+        if not keep then
+            keep = t
+        else
+            pcall(function() t:Destroy() end)
+        end
+    end
+
+    if keep and keep.Parent then
+        if keep.Name ~= desiredName then
+            pcall(function() keep.Name = desiredName end)
+        end
+        HookFakeTool(keep)
+        fakeTool = keep
+        return
+    end
+
     local t = Instance.new("Tool")
-    t.Name = tostring(_G.XenoV5.FakeKnifeName or "Knife")
+    t.Name = desiredName
     t.CanBeDropped = false
     t.ToolTip = "Fake Knife"
     pcall(function() t:SetAttribute("NormalniyFake", true) end)
@@ -3318,9 +3511,7 @@ function GiveFakeKnife(state)
     else
         t.RequiresHandle = false
     end
-    t.Activated:Connect(function()
-        if Alive() then SwingFake() end
-    end)
+    HookFakeTool(t)
     t.Parent = player:FindFirstChild("Backpack") or player.Character
     fakeTool = t
 end
@@ -3380,7 +3571,7 @@ task.spawn(function()
     while Alive() do
         task.wait(0.5)
         pcall(function()
-            if _G.XenoV5.FakeKnife then GiveFakeKnife(true) end
+            GiveFakeKnife(_G.XenoV5.FakeKnife == true)
         end)
     end
 end)
@@ -3858,6 +4049,7 @@ CreateToggle(tabSystem, "blur", "MenuBlur", function(s) ApplyBlur(s) end)
 CreateToggle(tabSystem, "notif", "Notifications")
 
 CreateSection(tabSystem, "s_sys")
+CreateMenuKeyRow(tabSystem)
 CreateDropdown(tabSystem, "season", "SeasonMode",
     {"Normal", "NewYear"}, "Normal", function(v)
         lobbyCache = {t = 0, inst = nil, season = nil}
@@ -3893,6 +4085,7 @@ CreateButton(tabSystem, "wipe", function()
     ApplyNewYear()
     ApplyLanguage()
     ApplyDebugVisibility()
+    UpdateMenuKeyBtn()
     for _, d in pairs(toggleRegistry) do
         UpdateToggleVisual(d.flag, _G.XenoV5[d.flag])
     end
@@ -4107,7 +4300,7 @@ CreateToggle(tabExtras, "fk_hold", "FakeKnifeHold", function()
         pcall(function() fakeTool:Destroy() end)
         fakeTool = nil
     end
-    if _G.XenoV5.FakeKnife then GiveFakeKnife(true) end
+    GiveFakeKnife(_G.XenoV5.FakeKnife == true)
 end)
 CreateToggle(tabExtras, "fk_str", "FakeKnifeStraight")
 CreateSlider(tabExtras, "Arm Pitch", "ArmPitch", -180, 180, -90, 0)
@@ -4116,11 +4309,7 @@ CreateSlider(tabExtras, "Arm Roll", "ArmRoll", -180, 180, 0, 0)
 CreateToggle(tabExtras, "fk_auto", "FakeKnifeAuto")
 CreateDropdown(tabExtras, "fk_name", "FakeKnifeName",
     {"Knife", "FakeKnife", "Swing"}, "Knife", function()
-        if fakeTool then
-            pcall(function() fakeTool:Destroy() end)
-            fakeTool = nil
-        end
-        if _G.XenoV5.FakeKnife then GiveFakeKnife(true) end
+        GiveFakeKnife(_G.XenoV5.FakeKnife == true)
     end)
 CreateTextBox(tabExtras, "fk_anim", "FakeKnifeAnim", "rbxassetid://123456")
 
@@ -4157,6 +4346,8 @@ ApplyAccent()
 ApplyBlur(_G.XenoV5.MenuBlur == true)
 ApplyNewYear()
 ApplyDebugVisibility()
+UpdateMenuKeyBtn()
+pcall(function() GiveFakeKnife(_G.XenoV5.FakeKnife == true) end)
 pcall(RefreshWhitelistUI)
 pcall(RefreshThreatUI)
 pcall(RefreshVoteLists)
@@ -4916,9 +5107,7 @@ player.CharacterAdded:Connect(function(c)
     threatLungeUntil = 0
     SetupDeathListenerForChar(c)
     task.wait(0.6)
-    if _G.XenoV5.FakeKnife then
-        pcall(function() GiveFakeKnife(true) end)
-    end
+    pcall(function() GiveFakeKnife(_G.XenoV5.FakeKnife == true) end)
 end)
 SetupDeathListenerForChar(player.Character)
 
