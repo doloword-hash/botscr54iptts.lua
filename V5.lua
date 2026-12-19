@@ -1,4 +1,4 @@
-SCRIPT_VERSION = "6.3"
+SCRIPT_VERSION = "6.4"
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -64,14 +64,12 @@ accentRegistry = {}
 bgRegistry = {}
 locFuncs = {}
 debugLabels = {}
-SAVE_FILE = "normalniy_mm2_v5_4_2_settings.json"
+SAVE_FILE = "normalniy_mm2_v5_5_final_settings.json"
 OLD_SAVE_FILES = {
+    "normalniy_mm2_v5_4_2_settings.json",
     "normalniy_mm2_v5_4_1_settings.json",
     "normalniy_mm2_v5_4_settings.json",
     "normalniy_mm2_v5_3_settings.json",
-    "normalniy_mm2_v5_2_settings.json",
-    "normalniy_mm2_v5_1_settings.json",
-    "normalniy_mm2_v5_final.json",
     "normalniy_mm2_v5_5_settings.json",
     "xeno_v5_settings.json",
 }
@@ -96,6 +94,10 @@ defaultSettings = {
     SeasonMode = "Normal",
     NewYearDecor = true,
     DebugMode = false,
+    UseRelay = true,
+    RelayURL = "",
+    RelayRoom = "normalniy",
+    UseChatFallback = false,
     DetectUsers = true,
     BroadcastPresence = true,
     SharedBuilder = true,
@@ -124,7 +126,7 @@ defaultSettings = {
     SheriffAutoKill = false,
     Tornado = false, TornadoIntensity = 1, TornadoRadius = 15,
     ChatSpam = false,
-    SpamText = "NORMALNIY MM2 V5.4.2 dominates this server!",
+    SpamText = "NORMALNIY MM2 V5.5 dominates this server!",
     FakeLag = false, FakeLagIntensity = 0.3,
     AntiAFK = false,
     PartBuilder = false, PartClickSpawn = false,
@@ -262,6 +264,7 @@ TR = {
     t_mis={"Misc","Разное","Рознае","Varios"},
     t_shi={"Shield","Щит","Шчыт","Escudo"},
     t_sys={"System","Система","Сістэма","Sistema"},
+    t_chat={"Chat","Чат","Чат","Chat"},
     t_bui={"Builder","Строитель","Будаўнік","Constructor"},
     t_vot={"Vote/Knife","Голос/Нож","Голас/Нож","Voto/Cuchillo"},
     t_inj={"Injects","Инжекты","Інжекты","Injects"},
@@ -277,6 +280,7 @@ TR = {
     s_mapex={"Map Exploits","Карта","Мапа","Mapa"},
     s_iface={"Interface","Интерфейс","Інтэрфейс","Interfaz"},
     s_sys={"System","Система","Сістэма","Sistema"},
+    s_net={"Network / Relay","Сеть / Релей","Сетка Рэлей","Red / Relay"},
     s_users={"Script users","Со скриптом","Са скрыптам","Con script"},
     s_troll={"Trolling","Троллинг","Тролінг","Troleo"},
     s_mode={"Mode","Режим","Рэжым","Modo"},
@@ -289,8 +293,16 @@ TR = {
     s_vote={"Vote Master","Мастер голосования","Майстар галасавання","Votos"},
     s_fk={"Fake Knife","Фейк нож","Фэйк нож","Cuchillo falso"},
     s_ext={"External injects","Внешние инжекты","Знешнія інжекты","Injects"},
+    s_chat={"Script chat","Чат скрипта","Чат скрыпта","Chat del script"},
     menu_key={"Menu key","Клавиша меню","Клавіша меню","Tecla menú"},
     key_reserved={"Key reserved for menu","Клавиша занята меню","Клавіша занятая меню","Tecla reservada"},
+    relay_url={"Relay URL","URL релея","URL рэлея","URL relay"},
+    relay_room={"Room","Комната","Пакой","Sala"},
+    use_relay={"Use relay","Использовать релей","Ужываць рэлей","Usar relay"},
+    use_chat={"Chat fallback (bad)","Запасной чат-канал","Запасны чат-канал","Chat fallback"},
+    chat_send={"Send","Отправить","Адправіць","Enviar"},
+    chat_ph={"Message to script users...","Сообщение тем, кто со скриптом...","Паведамленне тым, хто са скрыптам...","Mensaje..."},
+    net_status={"Net","Сеть","Сетка","Red"},
     esp_m={"Murderer ESP","ESP Убийца","ESP Забойца","ESP Asesino"},
     esp_s={"Sheriff ESP","ESP Шериф","ESP Шэрыф","ESP Sheriff"},
     esp_i={"Innocent ESP","ESP невиновных","ESP невінаватых","ESP Inocentes"},
@@ -433,7 +445,7 @@ TR = {
     tgt_dead={"TARGET DEAD","ЦЕЛЬ МЕРТВА","ЦЭЛЬ МЁРТВАЯ","MUERTO"},
     behind={"BEHIND","ЗА СПИНОЙ","ЗА СПІНОЙ","DETRÁS"},
     users_none={"nobody detected","никого не найдено","нікога не знойдзена","nadie"},
-    loaded={"loaded! Menu key rebind + knife dedupe.","загружен! Переназначение клавиши + фикс ножей.","загружаны! Пераназначэнне клавішы + фікс нажа.","¡cargado! Tecla reasignable + fix cuchillos."},
+    loaded={"loaded! Relay sync + chat + avatars.","загружен! Релей + чат + аватарки.","загружаны! Рэлей + чат + аватаркі.","¡cargado! Relay + chat + avatares."},
 }
 function T(k)
     local row = TR[k]
@@ -459,7 +471,7 @@ end
 -- [WHITELIST]
 whitelistSet = {}
 RefreshWhitelistUI, RefreshThreatUI, RefreshVoteLists = nil, nil, nil
-RefreshUsersUI = nil
+RefreshUsersUI, AppendChatUI = nil, nil
 
 function RebuildWhitelist()
     whitelistSet = {}
@@ -515,60 +527,180 @@ task.spawn(function()
     end
 end)
 
--- [NM CHANNEL]
+-- =========================================================
+-- [NM TRANSPORT: HTTP RELAY + CHAT FALLBACK]
+-- =========================================================
 scriptUsers = {}
 NM_TAG = "NM2~"
-NM_ZERO = "\u{200B}\u{200C}\u{200B}"
-sharedPartsFolder = nil
-sharedPartsById = {}
-partIdCounter = 0
-
-function NM_Send(payload)
-    if not Alive() then return end
-    local msg = NM_ZERO .. NM_TAG .. payload
-    pcall(function()
-        if TextChatService
-            and TextChatService.ChatVersion == Enum.ChatVersion.TextChatService then
-            local ch = TextChatService:FindFirstChild("TextChannels")
-            local gen = ch and ch:FindFirstChild("RBXGeneral")
-            if gen then
-                gen:SendAsync(msg)
-                return
-            end
-        end
-        local ce = ReplicatedStorage:FindFirstChild("DefaultChatSystemChatEvents")
-        local se = ce and ce:FindFirstChild("SayMessageRequest")
-        if se then se:FireServer(msg, "All") end
-    end)
-end
+NM = {}
+NM.selfId = tostring(player.UserId) .. "_" .. tostring(math.random(1000, 9999))
+NM.lastSeq = 0
+NM.status = "idle"
+NM.httpFn = nil
+NM.OnChat = nil
+NM.sentCount = 0
+NM.recvCount = 0
 
 pcall(function()
-    if TextChatService then
-        TextChatService.OnIncomingMessage = function(msg)
-            local txt = msg.Text or ""
-            if txt:find(NM_TAG, 1, true) then
-                local props = Instance.new("TextChatMessageProperties")
-                props.Text = ""
-                props.PrefixText = ""
-                return props
+    NM.httpFn = request or http_request
+        or (syn and syn.request)
+        or (fluxus and fluxus.request)
+        or (http and http.request)
+end)
+
+function NM.Url()
+    return tostring(_G.XenoV5.RelayURL or ""):gsub("%s+$", "")
+end
+function NM.Room()
+    return tostring(_G.XenoV5.RelayRoom or "normalniy")
+end
+function NM.RelayReady()
+    return _G.XenoV5.UseRelay == true
+        and NM.httpFn ~= nil
+        and NM.Url() ~= ""
+end
+
+function NM.Dispatch(m)
+    if not m then return end
+    if m.from == NM.selfId then return end
+    NM.recvCount = NM.recvCount + 1
+    local nm = m.name or "?"
+    local disp = m.disp or nm
+    scriptUsers[nm] = {ver = (m.data and m.data.v) or "?", t = tick(), disp = disp}
+    if RefreshUsersUI then pcall(RefreshUsersUI) end
+    local kind = m.kind
+    local d = m.data or {}
+    if kind == "C" then
+        if AppendChatUI then
+            pcall(AppendChatUI, nm, disp, tostring(d.t or ""))
+        end
+    elseif kind == "B" then
+        if _G.XenoV5.SharedBuilder then NM.ApplyBuild(d) end
+    end
+end
+
+function NM.Send(kind, data)
+    if not Alive() then return end
+    NM.sentCount = NM.sentCount + 1
+    if NM.RelayReady() then
+        NM.status = "relay"
+        local payload = {
+            room = NM.Room(),
+            from = NM.selfId,
+            name = player.Name,
+            disp = player.DisplayName,
+            kind = kind,
+            data = data,
+        }
+        local body = HttpService:JSONEncode(payload)
+        task.spawn(function()
+            pcall(function()
+                NM.httpFn({
+                    Url = NM.Url(),
+                    Method = "POST",
+                    Headers = {["Content-Type"] = "application/json"},
+                    Body = body,
+                })
+            end)
+        end)
+        return
+    end
+    if _G.XenoV5.UseChatFallback and kind == "C" then
+        NM.status = "chat"
+        pcall(function()
+            local msg = NM_TAG .. tostring(data.t or "")
+            if TextChatService and TextChatService.ChatVersion
+                == Enum.ChatVersion.TextChatService then
+                local ch = TextChatService:FindFirstChild("TextChannels")
+                local gen = ch and ch:FindFirstChild("RBXGeneral")
+                if gen then gen:SendAsync(msg) return end
             end
-            return nil
+            local ce = ReplicatedStorage:FindFirstChild("DefaultChatSystemChatEvents")
+            local se = ce and ce:FindFirstChild("SayMessageRequest")
+            if se then se:FireServer(msg, "All") end
+        end)
+        return
+    end
+    NM.status = "no-transport"
+end
+
+task.spawn(function()
+    while Alive() do
+        task.wait(0.6)
+        if NM.RelayReady() then
+            NM.status = "relay"
+            pcall(function()
+                local res = NM.httpFn({
+                    Url = NM.Url() .. "?room=" .. NM.Room()
+                        .. "&after=" .. tostring(NM.lastSeq),
+                    Method = "GET",
+                })
+                local body = res and (res.Body or res.body)
+                if not body then return end
+                local d = HttpService:JSONDecode(body)
+                for _, m in ipairs(d.msgs or {}) do
+                    if (m.seq or 0) > NM.lastSeq then
+                        NM.lastSeq = m.seq
+                    end
+                    NM.Dispatch(m)
+                end
+            end)
+        elseif not _G.XenoV5.UseChatFallback then
+            NM.status = "off"
         end
     end
 end)
 
-function GetSharedFolder()
-    if sharedPartsFolder and sharedPartsFolder.Parent then
-        return sharedPartsFolder
+task.spawn(function()
+    task.wait(1.5)
+    while Alive() do
+        if _G.XenoV5.BroadcastPresence then
+            NM.Send("H", {v = SCRIPT_VERSION})
+        end
+        task.wait(15)
     end
-    sharedPartsFolder = workspace:FindFirstChild("NormalniySharedParts")
-    if not sharedPartsFolder then
-        sharedPartsFolder = Instance.new("Folder")
-        sharedPartsFolder.Name = "NormalniySharedParts"
-        sharedPartsFolder.Parent = workspace
-    end
-    return sharedPartsFolder
+end)
+
+function NM.HookChat(p)
+    if p == player then return end
+    p.Chatted:Connect(function(msg)
+        if not Alive() then return end
+        if not _G.XenoV5.UseChatFallback then return end
+        local txt = msg:match(NM_TAG .. "(.+)$")
+        if txt then
+            NM.Dispatch({
+                from = "chat_" .. p.Name,
+                name = p.Name,
+                disp = p.DisplayName,
+                kind = "C",
+                data = {t = txt},
+            })
+        end
+    end)
 end
+for _, p in pairs(Players:GetPlayers()) do NM.HookChat(p) end
+Players.PlayerAdded:Connect(function(p)
+    NM.HookChat(p)
+    task.wait(1)
+    if _G.XenoV5.BroadcastPresence then
+        NM.Send("H", {v = SCRIPT_VERSION})
+    end
+end)
+Players.PlayerRemoving:Connect(function(p)
+    scriptUsers[p.Name] = nil
+    if RefreshUsersUI then pcall(RefreshUsersUI) end
+end)
+
+function IsScriptUser(p)
+    if not p then return false end
+    local e = scriptUsers[p.Name]
+    return e ~= nil and (tick() - e.t) < 60
+end
+
+-- [SHARED BUILDER]
+sharedPartsFolder = nil
+sharedPartsById = {}
+partIdCounter = 0
 
 PART_TYPE_LIST = {"Block", "Sphere", "Wedge", "Cylinder"}
 PART_COLOR_LIST = {"Red", "Blue", "Green", "Yellow", "Purple",
@@ -583,116 +715,73 @@ function IdxOf(list, val)
     return 1
 end
 
-function NM_MakePart(id, x, y, z, ti, ci, mi, size, tr, anch, col)
+function GetSharedFolder()
+    if sharedPartsFolder and sharedPartsFolder.Parent then
+        return sharedPartsFolder
+    end
+    sharedPartsFolder = workspace:FindFirstChild("NormalniySharedParts")
+    if not sharedPartsFolder then
+        sharedPartsFolder = Instance.new("Folder")
+        sharedPartsFolder.Name = "NormalniySharedParts"
+        sharedPartsFolder.Parent = workspace
+    end
+    return sharedPartsFolder
+end
+
+function NM.MakePart(d)
     local folder = GetSharedFolder()
+    local id = tostring(d.id)
     local old = sharedPartsById[id]
-    if old and old.Parent then old:Destroy() end
+    if old and old.Parent then pcall(function() old:Destroy() end) end
     local p = Instance.new("Part")
-    local pt = PART_TYPE_LIST[ti] or "Block"
+    local pt = PART_TYPE_LIST[d.ti or 1] or "Block"
     if pt == "Sphere" then p.Shape = Enum.PartType.Ball
     elseif pt == "Wedge" then p.Shape = Enum.PartType.Wedge
     elseif pt == "Cylinder" then p.Shape = Enum.PartType.Cylinder
     else p.Shape = Enum.PartType.Block end
-    p.Size = Vector3.new(size, size, size)
-    p.Color = PART_COLORS and PART_COLORS[PART_COLOR_LIST[ci]]
+    local sz = d.sz or 4
+    p.Size = Vector3.new(sz, sz, sz)
+    p.Color = PART_COLORS and PART_COLORS[PART_COLOR_LIST[d.ci or 1]]
         or Color3.new(1, 0, 0)
-    p.Material = PART_MATERIALS and PART_MATERIALS[PART_MAT_LIST[mi]]
+    p.Material = PART_MATERIALS and PART_MATERIALS[PART_MAT_LIST[d.mi or 1]]
         or Enum.Material.Plastic
-    p.Transparency = math.clamp(tr / 100, 0, 1)
-    p.Anchored = anch == 1
-    p.CanCollide = col == 1
-    p.CFrame = CFrame.new(x, y, z)
-    p.Name = "P_" .. tostring(id)
+    p.Transparency = math.clamp((d.tr or 0) / 100, 0, 1)
+    p.Anchored = (d.an or 1) == 1
+    p.CanCollide = (d.co or 1) == 1
+    p.CFrame = CFrame.new(d.x or 0, d.y or 0, d.z or 0)
+    p.Name = "P_" .. id
     p.Parent = folder
     sharedPartsById[id] = p
     return p
 end
 
-function NM_Handle(sender, payload)
-    if not sender or sender == player then return end
-    local kind, rest = payload:match("^(%a)|(.*)$")
-    if kind == "H" then
-        scriptUsers[sender.Name] = {ver = rest, t = tick()}
-        if RefreshUsersUI then pcall(RefreshUsersUI) end
-        return
-    end
-    if kind == "B" then
-        if not _G.XenoV5.SharedBuilder then return end
-        local op, data = rest:match("^(%a)|(.*)$")
-        if not op then return end
-        local f = {}
-        for tok in string.gmatch(data, "[^|]+") do
-            table.insert(f, tok)
+function NM.ApplyBuild(d)
+    if not d or not d.op then return end
+    if d.op == "s" then
+        NM.MakePart(d)
+    elseif d.op == "g" or d.op == "k" then
+        local p = sharedPartsById[tostring(d.id)]
+        if p and p.Parent then
+            local m = d.op == "g" and 1.25 or 0.8
+            local ns = p.Size * m
+            p.Size = Vector3.new(math.clamp(ns.X, 0.5, 60),
+                math.clamp(ns.Y, 0.5, 60), math.clamp(ns.Z, 0.5, 60))
         end
-        if op == "s" and #f >= 11 then
-            NM_MakePart(f[1], tonumber(f[2]), tonumber(f[3]),
-                tonumber(f[4]), tonumber(f[5]), tonumber(f[6]),
-                tonumber(f[7]), tonumber(f[8]), tonumber(f[9]),
-                tonumber(f[10]), tonumber(f[11]))
-        elseif op == "g" or op == "k" then
-            local p = sharedPartsById[f[1]]
-            if p and p.Parent then
-                local m = op == "g" and 1.25 or 0.8
-                local ns = p.Size * m
-                p.Size = Vector3.new(math.clamp(ns.X, 0.5, 60),
-                    math.clamp(ns.Y, 0.5, 60), math.clamp(ns.Z, 0.5, 60))
-            end
-        elseif op == "p" and #f >= 4 then
-            local p = sharedPartsById[f[1]]
-            if p and p.Parent then
-                p.Color = PART_COLORS[PART_COLOR_LIST[tonumber(f[2])]]
-                    or p.Color
-                p.Material = PART_MATERIALS[PART_MAT_LIST[tonumber(f[3])]]
-                    or p.Material
-                p.Transparency = math.clamp(tonumber(f[4]) / 100, 0, 1)
-            end
-        elseif op == "d" then
-            local p = sharedPartsById[f[1]]
-            if p then pcall(function() p:Destroy() end) end
-            sharedPartsById[f[1]] = nil
-        elseif op == "c" then
-            GetSharedFolder():ClearAllChildren()
-            sharedPartsById = {}
+    elseif d.op == "p" then
+        local p = sharedPartsById[tostring(d.id)]
+        if p and p.Parent then
+            p.Color = PART_COLORS[PART_COLOR_LIST[d.ci or 1]] or p.Color
+            p.Material = PART_MATERIALS[PART_MAT_LIST[d.mi or 1]] or p.Material
+            p.Transparency = math.clamp((d.tr or 0) / 100, 0, 1)
         end
+    elseif d.op == "d" then
+        local p = sharedPartsById[tostring(d.id)]
+        if p then pcall(function() p:Destroy() end) end
+        sharedPartsById[tostring(d.id)] = nil
+    elseif d.op == "c" then
+        GetSharedFolder():ClearAllChildren()
+        sharedPartsById = {}
     end
-end
-
-function NM_HookPlayer(p)
-    if p == player then return end
-    p.Chatted:Connect(function(msg)
-        if not Alive() then return end
-        if not _G.XenoV5.DetectUsers then return end
-        local payload = msg:match(NM_TAG .. "(.+)$")
-        if payload then NM_Handle(p, payload) end
-    end)
-end
-for _, p in pairs(Players:GetPlayers()) do NM_HookPlayer(p) end
-Players.PlayerAdded:Connect(function(p)
-    NM_HookPlayer(p)
-    task.wait(1)
-    if _G.XenoV5.BroadcastPresence then
-        NM_Send("H|" .. SCRIPT_VERSION)
-    end
-end)
-Players.PlayerRemoving:Connect(function(p)
-    scriptUsers[p.Name] = nil
-    if RefreshUsersUI then pcall(RefreshUsersUI) end
-end)
-
-task.spawn(function()
-    task.wait(2)
-    while Alive() do
-        if _G.XenoV5.BroadcastPresence then
-            NM_Send("H|" .. SCRIPT_VERSION)
-        end
-        task.wait(20)
-    end
-end)
-
-function IsScriptUser(p)
-    if not p then return false end
-    local e = scriptUsers[p.Name]
-    return e ~= nil and (tick() - e.t) < 90
 end
 
 -- [THEME]
@@ -867,121 +956,67 @@ function Notify(title, text, duration)
     end)
 end
 
--- [SHADER PRESETS]
+-- [SHADERS]
 function C3(t) return Color3.fromRGB(t[1], t[2], t[3]) end
 
 SHADER_PRESETS = {
-    Sunrise = {
-        clock = 5.65, lat = 35, bright = 1.45,
-        amb = {22,26,38}, out = {26,36,58},
-        diff = 0.65, spec = 0.45, soft = 0.35,
-        fogS = 0, fogE = 2500, fog = {18,22,30},
-        top = {70,90,150}, bot = {255,110,40},
-        stars = 2000, moon = 12, sun = 6, bodies = true,
-        aD = 0.45, aC = {135,150,190}, aDec = {68,78,105},
-        glare = 0.45, haze = 3.5,
-        ccC = 0.22, ccS = 0.14, ccB = -0.02, tint = {240,244,255},
-        blI = 0.35, blS = 24, blT = 2.2, ray = 0.12, dof = 0.08
-    },
-    Day = {
-        clock = 14, lat = 45, bright = 2.2,
-        amb = {120,128,140}, out = {150,165,185},
-        diff = 1, spec = 1, soft = 0.2,
-        fogS = 0, fogE = 6000, fog = {175,195,215},
-        top = {140,180,230}, bot = {200,215,235},
-        stars = 0, moon = 8, sun = 12, bodies = true,
-        aD = 0.3, aC = {190,210,235}, aDec = {120,140,170},
-        glare = 0.25, haze = 1.4,
-        ccC = 0.1, ccS = 0.1, ccB = 0.02, tint = {255,255,255},
-        blI = 0.2, blS = 20, blT = 2.6, ray = 0.08, dof = 0.04
-    },
-    Morning = {
-        clock = 7.4, lat = 30, bright = 1.7,
-        amb = {90,86,80}, out = {130,120,105},
-        diff = 0.85, spec = 0.7, soft = 0.5,
-        fogS = 0, fogE = 3200, fog = {205,190,170},
-        top = {255,190,140}, bot = {255,150,90},
-        stars = 200, moon = 6, sun = 14, bodies = true,
-        aD = 0.4, aC = {225,200,175}, aDec = {150,120,95},
-        glare = 0.6, haze = 4.5,
-        ccC = 0.16, ccS = 0.18, ccB = 0.01, tint = {255,246,235},
-        blI = 0.45, blS = 28, blT = 2.0, ray = 0.22, dof = 0.1
-    },
-    Sunset = {
-        clock = 18.1, lat = 25, bright = 1.35,
-        amb = {60,40,45}, out = {95,55,50},
-        diff = 0.7, spec = 0.6, soft = 0.45,
-        fogS = 0, fogE = 2600, fog = {90,50,55},
-        top = {120,70,140}, bot = {255,120,50},
-        stars = 900, moon = 10, sun = 16, bodies = true,
-        aD = 0.5, aC = {210,130,120}, aDec = {90,50,80},
-        glare = 0.75, haze = 5,
-        ccC = 0.26, ccS = 0.24, ccB = -0.03, tint = {255,235,225},
-        blI = 0.55, blS = 32, blT = 1.9, ray = 0.28, dof = 0.12
-    },
-    Night = {
-        clock = 0, lat = 50, bright = 0.4,
-        amb = {14,16,26}, out = {18,22,38},
-        diff = 0.25, spec = 0.35, soft = 0.6,
-        fogS = 0, fogE = 1400, fog = {8,10,18},
-        top = {30,40,80}, bot = {10,12,25},
-        stars = 5000, moon = 16, sun = 0, bodies = true,
-        aD = 0.35, aC = {60,75,120}, aDec = {20,25,45},
-        glare = 0.15, haze = 2.5,
-        ccC = 0.3, ccS = -0.05, ccB = -0.05, tint = {215,225,255},
-        blI = 0.5, blS = 30, blT = 1.7, ray = 0.03, dof = 0.14
-    },
-    DeepNight = {
-        clock = 0, lat = 0, bright = 0,
-        amb = {0,0,0}, out = {0,0,0},
-        diff = 0, spec = 0, soft = 1,
-        fogS = 0, fogE = 380, fog = {0,0,0},
-        top = {0,0,0}, bot = {0,0,0},
-        stars = 0, moon = 0, sun = 0, bodies = false,
-        aD = 0.9, aC = {0,0,0}, aDec = {0,0,0},
-        glare = 0, haze = 8,
-        ccC = 0.35, ccS = -0.4, ccB = -0.12, tint = {255,255,255},
-        blI = 0, blS = 20, blT = 4, ray = 0, dof = 0.05
-    },
-    Storm = {
-        clock = 16.5, lat = 60, bright = 0.85,
-        amb = {55,58,62}, out = {70,74,80},
-        diff = 0.5, spec = 0.55, soft = 0.8,
-        fogS = 0, fogE = 900, fog = {60,64,70},
-        top = {70,74,82}, bot = {45,48,54},
-        stars = 0, moon = 0, sun = 0, bodies = false,
-        aD = 0.75, aC = {110,116,124}, aDec = {45,48,55},
-        glare = 0.05, haze = 9,
-        ccC = 0.34, ccS = -0.25, ccB = -0.05, tint = {225,230,238},
-        blI = 0.2, blS = 26, blT = 2.4, ray = 0.02, dof = 0.16
-    },
-    Neon = {
-        clock = 0.5, lat = 20, bright = 1.1,
-        amb = {40,10,60}, out = {20,40,80},
-        diff = 0.6, spec = 0.9, soft = 0.3,
-        fogS = 0, fogE = 1600, fog = {25,5,45},
-        top = {255,40,180}, bot = {40,220,255},
-        stars = 3000, moon = 10, sun = 0, bodies = true,
-        aD = 0.5, aC = {150,60,200}, aDec = {30,120,180},
-        glare = 0.9, haze = 4,
-        ccC = 0.35, ccS = 0.45, ccB = 0, tint = {245,235,255},
-        blI = 0.95, blS = 36, blT = 1.4, ray = 0.2, dof = 0.12
-    },
-    Winter = {
-        clock = 9.5, lat = 65, bright = 1.5,
-        amb = {110,120,135}, out = {145,160,180},
-        diff = 0.9, spec = 0.85, soft = 0.65,
-        fogS = 0, fogE = 1800, fog = {200,212,228},
-        top = {190,215,245}, bot = {225,235,250},
-        stars = 0, moon = 6, sun = 10, bodies = true,
-        aD = 0.55, aC = {215,228,245}, aDec = {140,160,190},
-        glare = 0.35, haze = 6.5,
-        ccC = 0.14, ccS = -0.08, ccB = 0.03, tint = {238,246,255},
-        blI = 0.4, blS = 30, blT = 2.1, ray = 0.14, dof = 0.09
-    },
+    Sunrise = {clock=5.65,lat=35,bright=1.45,amb={22,26,38},out={26,36,58},
+        diff=0.65,spec=0.45,soft=0.35,fogS=0,fogE=2500,fog={18,22,30},
+        top={70,90,150},bot={255,110,40},stars=2000,moon=12,sun=6,bodies=true,
+        aD=0.45,aC={135,150,190},aDec={68,78,105},glare=0.45,haze=3.5,
+        ccC=0.22,ccS=0.14,ccB=-0.02,tint={240,244,255},
+        blI=0.35,blS=24,blT=2.2,ray=0.12,dof=0.08},
+    Day = {clock=14,lat=45,bright=2.2,amb={120,128,140},out={150,165,185},
+        diff=1,spec=1,soft=0.2,fogS=0,fogE=6000,fog={175,195,215},
+        top={140,180,230},bot={200,215,235},stars=0,moon=8,sun=12,bodies=true,
+        aD=0.3,aC={190,210,235},aDec={120,140,170},glare=0.25,haze=1.4,
+        ccC=0.1,ccS=0.1,ccB=0.02,tint={255,255,255},
+        blI=0.2,blS=20,blT=2.6,ray=0.08,dof=0.04},
+    Morning = {clock=7.4,lat=30,bright=1.7,amb={90,86,80},out={130,120,105},
+        diff=0.85,spec=0.7,soft=0.5,fogS=0,fogE=3200,fog={205,190,170},
+        top={255,190,140},bot={255,150,90},stars=200,moon=6,sun=14,bodies=true,
+        aD=0.4,aC={225,200,175},aDec={150,120,95},glare=0.6,haze=4.5,
+        ccC=0.16,ccS=0.18,ccB=0.01,tint={255,246,235},
+        blI=0.45,blS=28,blT=2.0,ray=0.22,dof=0.1},
+    Sunset = {clock=18.1,lat=25,bright=1.35,amb={60,40,45},out={95,55,50},
+        diff=0.7,spec=0.6,soft=0.45,fogS=0,fogE=2600,fog={90,50,55},
+        top={120,70,140},bot={255,120,50},stars=900,moon=10,sun=16,bodies=true,
+        aD=0.5,aC={210,130,120},aDec={90,50,80},glare=0.75,haze=5,
+        ccC=0.26,ccS=0.24,ccB=-0.03,tint={255,235,225},
+        blI=0.55,blS=32,blT=1.9,ray=0.28,dof=0.12},
+    Night = {clock=0,lat=50,bright=0.4,amb={14,16,26},out={18,22,38},
+        diff=0.25,spec=0.35,soft=0.6,fogS=0,fogE=1400,fog={8,10,18},
+        top={30,40,80},bot={10,12,25},stars=5000,moon=16,sun=0,bodies=true,
+        aD=0.35,aC={60,75,120},aDec={20,25,45},glare=0.15,haze=2.5,
+        ccC=0.3,ccS=-0.05,ccB=-0.05,tint={215,225,255},
+        blI=0.5,blS=30,blT=1.7,ray=0.03,dof=0.14},
+    DeepNight = {clock=0,lat=0,bright=0,amb={0,0,0},out={0,0,0},
+        diff=0,spec=0,soft=1,fogS=0,fogE=380,fog={0,0,0},
+        top={0,0,0},bot={0,0,0},stars=0,moon=0,sun=0,bodies=false,
+        aD=0.9,aC={0,0,0},aDec={0,0,0},glare=0,haze=8,
+        ccC=0.35,ccS=-0.4,ccB=-0.12,tint={255,255,255},
+        blI=0,blS=20,blT=4,ray=0,dof=0.05},
+    Storm = {clock=16.5,lat=60,bright=0.85,amb={55,58,62},out={70,74,80},
+        diff=0.5,spec=0.55,soft=0.8,fogS=0,fogE=900,fog={60,64,70},
+        top={70,74,82},bot={45,48,54},stars=0,moon=0,sun=0,bodies=false,
+        aD=0.75,aC={110,116,124},aDec={45,48,55},glare=0.05,haze=9,
+        ccC=0.34,ccS=-0.25,ccB=-0.05,tint={225,230,238},
+        blI=0.2,blS=26,blT=2.4,ray=0.02,dof=0.16},
+    Neon = {clock=0.5,lat=20,bright=1.1,amb={40,10,60},out={20,40,80},
+        diff=0.6,spec=0.9,soft=0.3,fogS=0,fogE=1600,fog={25,5,45},
+        top={255,40,180},bot={40,220,255},stars=3000,moon=10,sun=0,bodies=true,
+        aD=0.5,aC={150,60,200},aDec={30,120,180},glare=0.9,haze=4,
+        ccC=0.35,ccS=0.45,ccB=0,tint={245,235,255},
+        blI=0.95,blS=36,blT=1.4,ray=0.2,dof=0.12},
+    Winter = {clock=9.5,lat=65,bright=1.5,amb={110,120,135},out={145,160,180},
+        diff=0.9,spec=0.85,soft=0.65,fogS=0,fogE=1800,fog={200,212,228},
+        top={190,215,245},bot={225,235,250},stars=0,moon=6,sun=10,bodies=true,
+        aD=0.55,aC={215,228,245},aDec={140,160,190},glare=0.35,haze=6.5,
+        ccC=0.14,ccS=-0.08,ccB=0.03,tint={238,246,255},
+        blI=0.4,blS=30,blT=2.1,ray=0.14,dof=0.09},
 }
-SHADER_PRESET_LIST = {"Sunrise", "Day", "Morning", "Sunset",
-    "Night", "DeepNight", "Storm", "Neon", "Winter"}
+SHADER_PRESET_LIST = {"Sunrise","Day","Morning","Sunset",
+    "Night","DeepNight","Storm","Neon","Winter"}
 
 shaderFolder, shaderOriginals = nil, nil
 function SetLP(p, v) pcall(function() Lighting[p] = v end) end
@@ -1012,12 +1047,10 @@ function ApplyRealisticShaders()
     shaderFolder.Name = "NormalniyRealisticShaders"
     shaderFolder.Parent = Lighting
     pcall(function() Lighting.Technology = Enum.Technology.Future end)
-
     local P = SHADER_PRESETS[_G.XenoV5.ShaderPreset or "Sunrise"]
         or SHADER_PRESETS.Sunrise
     local k = math.clamp(_G.XenoV5.ShaderIntensity or 1, 0.1, 2)
     local dark = (P.bright <= 0.01)
-
     SetLP("ClockTime", P.clock)
     SetLP("GeographicLatitude", P.lat)
     SetLP("GlobalShadows", not dark)
@@ -1032,7 +1065,6 @@ function ApplyRealisticShaders()
     SetLP("FogColor", C3(P.fog))
     SetLP("ColorShift_Top", C3(P.top))
     SetLP("ColorShift_Bottom", C3(P.bot))
-
     local sky = Instance.new("Sky")
     sky.Name = "RealisticSky"
     pcall(function()
@@ -1042,7 +1074,6 @@ function ApplyRealisticShaders()
         sky.CelestialBodiesShown = P.bodies
     end)
     sky.Parent = shaderFolder
-
     local at = Instance.new("Atmosphere")
     at.Name = "RealisticAtmosphere"
     at.Density = math.clamp(P.aD * k, 0, 1)
@@ -1052,7 +1083,6 @@ function ApplyRealisticShaders()
     at.Glare = P.glare * k
     at.Haze = math.clamp(P.haze * k, 0, 10)
     at.Parent = shaderFolder
-
     local cc = Instance.new("ColorCorrectionEffect")
     cc.Name = "RealisticColorCorrection"
     cc.Contrast = P.ccC * k
@@ -1060,20 +1090,17 @@ function ApplyRealisticShaders()
     cc.Brightness = P.ccB * k
     cc.TintColor = C3(P.tint)
     cc.Parent = shaderFolder
-
     local bl = Instance.new("BloomEffect")
     bl.Name = "RealisticBloom"
     bl.Intensity = P.blI * k
     bl.Size = P.blS
     bl.Threshold = P.blT
     bl.Parent = shaderFolder
-
     local sr = Instance.new("SunRaysEffect")
     sr.Name = "RealisticSunRays"
     sr.Intensity = P.ray * k
     sr.Spread = 0.85
     sr.Parent = shaderFolder
-
     local dof = Instance.new("DepthOfFieldEffect")
     dof.Name = "RealisticDepthOfField"
     dof.FarIntensity = P.dof * k
@@ -1097,13 +1124,13 @@ end
 if _G.XenoV5.RealisticShaders then ApplyRealisticShaders() end
 
 -- [GUI BASE]
-uiName = "NormalniyMM2V5_4_2"
-for _, name in pairs({"XenoV5_Titan_Pro", "NormalniyMM2V5_5",
-    "NormalniyMM2V4_0", "NormalniyMM2V4_1", "NormalniyMM2V4_2",
-    "NormalniyMM2V4_3", "NormalniyMM2V4_4", "NormalniyMM2V5_Final",
-    "NormalniyMM2V5_1", "NormalniyMM2V5_2", "NormalniyMM2V5_3",
-    "NormalniyMM2V5_4", "NormalniyMM2V5_4_1", "NormalniyMM2V5_4_2",
-    "NormalniyThreat", "NormalniyVoteMaster"}) do
+uiName = "NormalniyMM2V5_5"
+for _, name in pairs({"XenoV5_Titan_Pro","NormalniyMM2V5_5",
+    "NormalniyMM2V4_0","NormalniyMM2V4_1","NormalniyMM2V4_2",
+    "NormalniyMM2V4_3","NormalniyMM2V4_4","NormalniyMM2V5_Final",
+    "NormalniyMM2V5_1","NormalniyMM2V5_2","NormalniyMM2V5_3",
+    "NormalniyMM2V5_4","NormalniyMM2V5_4_1","NormalniyMM2V5_4_2",
+    "NormalniyThreat","NormalniyVoteMaster"}) do
     if CoreGui:FindFirstChild(name) then CoreGui[name]:Destroy() end
     if player.PlayerGui:FindFirstChild(name) then
         player.PlayerGui[name]:Destroy()
@@ -1282,9 +1309,7 @@ function BuildChristmasTree()
     nyTree.BackgroundTransparency = 1
     nyTree.ZIndex = 7
     nyTree.Active = false
-
     nyTreeGlow = Instance.new("Frame", nyTree)
-    nyTreeGlow.Name = "TreeGlow"
     nyTreeGlow.Size = UDim2.new(0, 118, 0, 106)
     nyTreeGlow.Position = UDim2.new(0.5, -59, 0, 8)
     nyTreeGlow.BackgroundColor3 = Color3.fromRGB(80, 255, 150)
@@ -1292,9 +1317,7 @@ function BuildChristmasTree()
     nyTreeGlow.BorderSizePixel = 0
     nyTreeGlow.ZIndex = 7
     Instance.new("UICorner", nyTreeGlow).CornerRadius = UDim.new(1, 0)
-
     local glow2 = Instance.new("Frame", nyTree)
-    glow2.Name = "TreeGlowInner"
     glow2.Size = UDim2.new(0, 86, 0, 82)
     glow2.Position = UDim2.new(0.5, -43, 0, 20)
     glow2.BackgroundColor3 = Color3.fromRGB(170, 255, 205)
@@ -1302,17 +1325,13 @@ function BuildChristmasTree()
     glow2.BorderSizePixel = 0
     glow2.ZIndex = 7
     Instance.new("UICorner", glow2).CornerRadius = UDim.new(1, 0)
-
     nyTreeImg = Instance.new("ImageLabel", nyTree)
-    nyTreeImg.Name = "TreeImage"
     nyTreeImg.BackgroundTransparency = 1
     nyTreeImg.Image = TREE_TEX
     nyTreeImg.ScaleType = Enum.ScaleType.Fit
     nyTreeImg.Size = UDim2.new(0, 104, 0, 104)
     nyTreeImg.Position = UDim2.new(0.5, -52, 0, 8)
     nyTreeImg.ZIndex = 8
-    nyTreeImg.ImageColor3 = Color3.new(1, 1, 1)
-
     task.spawn(function()
         local phase = 0
         while Alive() and nyTree and nyTree.Parent do
@@ -1341,7 +1360,6 @@ end
 function ApplyNewYear()
     RemoveNewYear()
     if not NYDecorOn() then return end
-
     nyFolder = Instance.new("Folder")
     nyFolder.Name = "NormalniyNewYear"
     nyFolder.Parent = workspace
@@ -1353,19 +1371,16 @@ function ApplyNewYear()
     nySnowPart.CanCollide = false
     nySnowPart.CanQuery = false
     nySnowPart.Parent = nyFolder
-
     local em = Instance.new("ParticleEmitter")
     em.Texture = SNOW_TEX2
     em.Color = ColorSequence.new(Color3.fromRGB(240, 248, 255))
     em.Size = NumberSequence.new({
         NumberSequenceKeypoint.new(0, 0.34),
-        NumberSequenceKeypoint.new(1, 0.2)
-    })
+        NumberSequenceKeypoint.new(1, 0.2)})
     em.Transparency = NumberSequence.new({
         NumberSequenceKeypoint.new(0, 0.08),
         NumberSequenceKeypoint.new(0.8, 0.35),
-        NumberSequenceKeypoint.new(1, 1)
-    })
+        NumberSequenceKeypoint.new(1, 1)})
     em.Lifetime = NumberRange.new(8, 12)
     em.Rate = 130
     em.Speed = NumberRange.new(0, 1)
@@ -1378,19 +1393,16 @@ function ApplyNewYear()
     em.LightEmission = 0.45
     em.LightInfluence = 0
     em.Parent = nySnowPart
-
     local em2 = Instance.new("ParticleEmitter")
     em2.Texture = SNOW_TEX
     em2.Color = ColorSequence.new(Color3.fromRGB(235, 245, 255))
     em2.Size = NumberSequence.new({
         NumberSequenceKeypoint.new(0, 0.55),
-        NumberSequenceKeypoint.new(1, 0.35)
-    })
+        NumberSequenceKeypoint.new(1, 0.35)})
     em2.Transparency = NumberSequence.new({
         NumberSequenceKeypoint.new(0, 0.05),
         NumberSequenceKeypoint.new(0.85, 0.3),
-        NumberSequenceKeypoint.new(1, 1)
-    })
+        NumberSequenceKeypoint.new(1, 1)})
     em2.Lifetime = NumberRange.new(9, 14)
     em2.Rate = 45
     em2.Speed = NumberRange.new(0, 0.6)
@@ -1403,21 +1415,17 @@ function ApplyNewYear()
     em2.LightEmission = 0.55
     em2.LightInfluence = 0
     em2.Parent = nySnowPart
-
     nyIceTop = Instance.new("UIGradient", topBar)
     nyIceTop.Color = ColorSequence.new({
         ColorSequenceKeypoint.new(0, Color3.fromRGB(150, 205, 255)),
         ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)),
-        ColorSequenceKeypoint.new(1, Color3.fromRGB(120, 180, 235))
-    })
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(120, 180, 235))})
     nyIceTop.Rotation = 90
     nyIceSide = Instance.new("UIGradient", sidebar)
     nyIceSide.Color = ColorSequence.new({
         ColorSequenceKeypoint.new(0, Color3.fromRGB(170, 215, 255)),
-        ColorSequenceKeypoint.new(1, Color3.fromRGB(90, 130, 175))
-    })
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(90, 130, 175))})
     nyIceSide.Rotation = 90
-
     nyGarland = Instance.new("Frame", main)
     nyGarland.Name = "NYGarland"
     nyGarland.Size = UDim2.new(1, -20, 0, 8)
@@ -1467,7 +1475,6 @@ function ApplyNewYear()
             task.wait(0.45)
         end
     end)
-
     nyUiSnow = Instance.new("Frame", main)
     nyUiSnow.Name = "NYUiSnow"
     nyUiSnow.Size = UDim2.new(1, 0, 1, 0)
@@ -1486,14 +1493,10 @@ function ApplyNewYear()
         f.Size = UDim2.new(0, sz, 0, sz)
         f.ZIndex = 9
         f.Rotation = math.random(0, 360)
-        table.insert(nyFlakes, {
-            gui = f,
-            x = math.random(),
-            y = math.random(),
+        table.insert(nyFlakes, {gui = f, x = math.random(), y = math.random(),
             sp = 0.03 + math.random() * 0.07,
             drift = (math.random() - 0.5) * 0.02,
-            rot = (math.random() - 0.5) * 40
-        })
+            rot = (math.random() - 0.5) * 40})
     end
     task.spawn(function()
         local last = tick()
@@ -1505,10 +1508,7 @@ function ApplyNewYear()
                 if fl.gui.Parent then
                     fl.y = fl.y + fl.sp * dt
                     fl.x = fl.x + fl.drift * dt
-                    if fl.y > 1.05 then
-                        fl.y = -0.05
-                        fl.x = math.random()
-                    end
+                    if fl.y > 1.05 then fl.y = -0.05 fl.x = math.random() end
                     if fl.x < -0.05 then fl.x = 1.05 end
                     if fl.x > 1.05 then fl.x = -0.05 end
                     fl.gui.Position = UDim2.new(fl.x, 0, fl.y, 0)
@@ -1518,15 +1518,12 @@ function ApplyNewYear()
             task.wait(0.03)
         end
     end)
-
     BuildChristmasTree()
-
     nyGradient = Instance.new("UIGradient", stroke)
     nyGradient.Color = ColorSequence.new({
         ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 55, 55)),
         ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)),
-        ColorSequenceKeypoint.new(1, Color3.fromRGB(55, 255, 110))
-    })
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(55, 255, 110))})
     nyGradient.Rotation = 45
     nyPulseOn = true
     task.spawn(function()
@@ -1587,9 +1584,7 @@ function CancelBinding(entry)
     UpdateKeybindText(entry)
 end
 
--- =========================================================
--- [MENU KEY: отдельный надёжный обработчик]
--- =========================================================
+-- [MENU KEY]
 menuKeyBinding = false
 menuKeyBtn = nil
 lastMenuToggle = 0
@@ -1639,7 +1634,6 @@ UserInputService.InputBegan:Connect(function(input, gp)
     if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
     local key = input.KeyCode
     if key == Enum.KeyCode.Unknown then return end
-
     if menuKeyBinding then
         if key == Enum.KeyCode.Escape then
             menuKeyBinding = false
@@ -1656,14 +1650,11 @@ UserInputService.InputBegan:Connect(function(input, gp)
         UpdateMenuKeyBtn()
         return
     end
-
     if key ~= GetMenuKeyCode() then return end
     if activeBinding then return end
-
     local focused = nil
     pcall(function() focused = UserInputService:GetFocusedTextBox() end)
     if focused and not IsSafeMenuKey(key) then return end
-
     ToggleMenu()
 end)
 
@@ -2247,6 +2238,42 @@ function CreateMenuKeyRow(parent)
     return frame
 end
 
+function MakeAvatar(parent, userId, size, x, y)
+    local av = Instance.new("ImageLabel", parent)
+    av.Size = UDim2.new(0, size, 0, size)
+    av.Position = UDim2.new(0, x, 0, y)
+    av.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+    av.BorderSizePixel = 0
+    av.Image = "rbxthumb://type=AvatarHeadShot&id="
+        .. tostring(userId) .. "&w=150&h=150"
+    Instance.new("UICorner", av).CornerRadius = UDim.new(1, 0)
+    return av
+end
+
+function MakeNameBlock(parent, disp, name, x, w, h)
+    local d = Instance.new("TextLabel", parent)
+    d.Size = UDim2.new(0, w, 0, 15)
+    d.Position = UDim2.new(0, x, 0, 4)
+    d.BackgroundTransparency = 1
+    d.Text = disp
+    d.TextColor3 = Color3.new(1, 1, 1)
+    d.Font = Enum.Font.GothamBold
+    d.TextSize = 11
+    d.TextXAlignment = Enum.TextXAlignment.Left
+    d.TextTruncate = Enum.TextTruncate.AtEnd
+    local u = Instance.new("TextLabel", parent)
+    u.Size = UDim2.new(0, w, 0, 13)
+    u.Position = UDim2.new(0, x, 0, 19)
+    u.BackgroundTransparency = 1
+    u.Text = "@" .. name
+    u.TextColor3 = Color3.fromRGB(165, 165, 165)
+    u.Font = Enum.Font.Gotham
+    u.TextSize = 10
+    u.TextXAlignment = Enum.TextXAlignment.Left
+    u.TextTruncate = Enum.TextTruncate.AtEnd
+    return d, u
+end
+
 -- [FINDER + SEASON PATHS]
 findCache = {}
 function FindAny(name, ttl)
@@ -2510,11 +2537,11 @@ function SkidFling(TargetPlayer)
     local THumanoid = TCharacter:FindFirstChildOfClass("Humanoid")
     if not THumanoid or THumanoid.Health <= 0 or THumanoid.Sit then return end
     local targetParts = {}
-    local names = {"HumanoidRootPart", "Head", "Torso", "UpperTorso",
-        "LowerTorso", "Left Arm", "Right Arm", "Left Leg", "Right Leg",
-        "LeftHand", "RightHand", "LeftFoot", "RightFoot",
-        "LeftLowerArm", "RightLowerArm", "LeftLowerLeg", "RightLowerLeg",
-        "LeftUpperArm", "RightUpperArm", "LeftUpperLeg", "RightUpperLeg"}
+    local names = {"HumanoidRootPart","Head","Torso","UpperTorso",
+        "LowerTorso","Left Arm","Right Arm","Left Leg","Right Leg",
+        "LeftHand","RightHand","LeftFoot","RightFoot",
+        "LeftLowerArm","RightLowerArm","LeftLowerLeg","RightLowerLeg",
+        "LeftUpperArm","RightUpperArm","LeftUpperLeg","RightUpperLeg"}
     for _, n in pairs(names) do
         local p = TCharacter:FindFirstChild(n)
         if p and p:IsA("BasePart") then table.insert(targetParts, p) end
@@ -3042,13 +3069,13 @@ function TeleportToSpawns(filter, okText, failText)
     Notify("NORMALNIY", okText .. " [" .. Season() .. "]", 2)
 end
 
--- [BUILDER SHARED]
+-- [BUILDER]
 PART_COLORS = {
-    Red = Color3.fromRGB(255, 60, 60), Blue = Color3.fromRGB(60, 140, 255),
-    Green = Color3.fromRGB(60, 255, 140), Yellow = Color3.fromRGB(255, 230, 60),
-    Purple = Color3.fromRGB(170, 80, 255), Orange = Color3.fromRGB(255, 150, 40),
-    White = Color3.fromRGB(240, 240, 240), Black = Color3.fromRGB(25, 25, 25),
-    Pink = Color3.fromRGB(255, 100, 180), Cyan = Color3.fromRGB(60, 230, 230),
+    Red = Color3.fromRGB(255,60,60), Blue = Color3.fromRGB(60,140,255),
+    Green = Color3.fromRGB(60,255,140), Yellow = Color3.fromRGB(255,230,60),
+    Purple = Color3.fromRGB(170,80,255), Orange = Color3.fromRGB(255,150,40),
+    White = Color3.fromRGB(240,240,240), Black = Color3.fromRGB(25,25,25),
+    Pink = Color3.fromRGB(255,100,180), Cyan = Color3.fromRGB(60,230,230),
 }
 PART_MATERIALS = {
     Plastic = Enum.Material.Plastic, Neon = Enum.Material.Neon,
@@ -3070,20 +3097,21 @@ function SpawnPartAt(pos)
         return nil
     end
     local size = math.clamp(_G.XenoV5.PartSize or 4, 1, 20)
-    local ti = IdxOf(PART_TYPE_LIST, _G.XenoV5.PartType or "Block")
-    local ci = IdxOf(PART_COLOR_LIST, _G.XenoV5.PartColor or "Red")
-    local mi = IdxOf(PART_MAT_LIST, _G.XenoV5.PartMaterial or "Plastic")
-    local tr = math.clamp(_G.XenoV5.PartTransparency or 0, 0, 100)
-    local anch = (_G.XenoV5.PartAnchored ~= false) and 1 or 0
-    local col = (_G.XenoV5.PartCollide ~= false) and 1 or 0
-    local p = pos + Vector3.new(0, size / 2, 0)
-    local id = NewPartId()
-    local part = NM_MakePart(id, p.X, p.Y, p.Z, ti, ci, mi, size, tr, anch, col)
-    lastBuiltId = id
-    if _G.XenoV5.SharedBuilder then
-        NM_Send(string.format("B|s|%s|%.1f|%.1f|%.1f|%d|%d|%d|%.1f|%d|%d|%d",
-            id, p.X, p.Y, p.Z, ti, ci, mi, size, tr, anch, col))
-    end
+    local d = {
+        op = "s",
+        id = NewPartId(),
+        x = pos.X, y = pos.Y + size / 2, z = pos.Z,
+        ti = IdxOf(PART_TYPE_LIST, _G.XenoV5.PartType or "Block"),
+        ci = IdxOf(PART_COLOR_LIST, _G.XenoV5.PartColor or "Red"),
+        mi = IdxOf(PART_MAT_LIST, _G.XenoV5.PartMaterial or "Plastic"),
+        sz = size,
+        tr = math.clamp(_G.XenoV5.PartTransparency or 0, 0, 100),
+        an = (_G.XenoV5.PartAnchored ~= false) and 1 or 0,
+        co = (_G.XenoV5.PartCollide ~= false) and 1 or 0,
+    }
+    local part = NM.MakePart(d)
+    lastBuiltId = d.id
+    if _G.XenoV5.SharedBuilder then NM.Send("B", d) end
     return part
 end
 
@@ -3091,15 +3119,16 @@ function EditLastPart(mode)
     if not Alive() then return end
     if not _G.XenoV5.PartBuilder then return end
     if not lastBuiltId then return end
-    local p = sharedPartsById[lastBuiltId]
+    local p = sharedPartsById[tostring(lastBuiltId)]
     if not p or not p.Parent then return end
     if mode == "grow" or mode == "shrink" then
         local m = mode == "grow" and 1.25 or 0.8
         local ns = p.Size * m
-        p.Size = Vector3.new(math.clamp(ns.X, 0.5, 60),
-            math.clamp(ns.Y, 0.5, 60), math.clamp(ns.Z, 0.5, 60))
+        p.Size = Vector3.new(math.clamp(ns.X,0.5,60),
+            math.clamp(ns.Y,0.5,60), math.clamp(ns.Z,0.5,60))
         if _G.XenoV5.SharedBuilder then
-            NM_Send("B|" .. (mode == "grow" and "g" or "k") .. "|" .. lastBuiltId)
+            NM.Send("B", {op = (mode == "grow" and "g" or "k"),
+                id = lastBuiltId})
         end
     elseif mode == "paint" then
         local ci = IdxOf(PART_COLOR_LIST, _G.XenoV5.PartColor or "Red")
@@ -3109,13 +3138,14 @@ function EditLastPart(mode)
         p.Material = PART_MATERIALS[PART_MAT_LIST[mi]]
         p.Transparency = tr / 100
         if _G.XenoV5.SharedBuilder then
-            NM_Send(string.format("B|p|%s|%d|%d|%d", lastBuiltId, ci, mi, tr))
+            NM.Send("B", {op = "p", id = lastBuiltId,
+                ci = ci, mi = mi, tr = tr})
         end
     elseif mode == "delete" then
         p:Destroy()
-        sharedPartsById[lastBuiltId] = nil
+        sharedPartsById[tostring(lastBuiltId)] = nil
         if _G.XenoV5.SharedBuilder then
-            NM_Send("B|d|" .. lastBuiltId)
+            NM.Send("B", {op = "d", id = lastBuiltId})
         end
         lastBuiltId = nil
     end
@@ -3126,10 +3156,10 @@ function ClearAllParts()
     GetSharedFolder():ClearAllChildren()
     sharedPartsById = {}
     lastBuiltId = nil
-    if _G.XenoV5.SharedBuilder then NM_Send("B|c|all") end
+    if _G.XenoV5.SharedBuilder then NM.Send("B", {op = "c"}) end
 end
 
--- [VOTE MASTER]
+-- [VOTE]
 voteInfo, voteDump = nil, nil
 voteMapList, voteModeList = nil, nil
 voteStatus = "off"
@@ -3351,9 +3381,7 @@ task.spawn(function()
     end
 end)
 
--- =========================================================
--- [FAKE KNIFE — DEDUPE FIX]
--- =========================================================
+-- [FAKE KNIFE]
 fakeTool, fakeAnim, fakeTrack = nil, nil, nil
 foundAnims = {}
 shoulderMotor, shoulderBaseC0 = nil, nil
@@ -3474,7 +3502,6 @@ function GiveFakeKnife(state)
         fakeTrack = nil
         return
     end
-
     local desiredName = tostring(_G.XenoV5.FakeKnifeName or "Knife")
     local keep = nil
     for _, t in ipairs(existing) do
@@ -3484,7 +3511,6 @@ function GiveFakeKnife(state)
             pcall(function() t:Destroy() end)
         end
     end
-
     if keep and keep.Parent then
         if keep.Name ~= desiredName then
             pcall(function() keep.Name = desiredName end)
@@ -3493,7 +3519,6 @@ function GiveFakeKnife(state)
         fakeTool = keep
         return
     end
-
     local t = Instance.new("Tool")
     t.Name = desiredName
     t.CanBeDropped = false
@@ -3677,6 +3702,7 @@ local tabWorld = CreateTab("t_wor", "🌍")
 local tabMisc = CreateTab("t_mis", "⚡")
 local tabShield = CreateTab("t_shi", "🛡️")
 local tabSystem = CreateTab("t_sys", "⚙️")
+local tabChat = CreateTab("t_chat", "💬")
 local tabBuilder = CreateTab("t_bui", "🏗️")
 local tabExtras = CreateTab("t_vot", "🗳️")
 local tabInjects = CreateTab("t_inj", "💉")
@@ -3823,28 +3849,20 @@ RefreshThreatUI = function()
             order = order + 1
             local row = Instance.new("Frame", threatListBox)
             row.LayoutOrder = order
-            row.Size = UDim2.new(1, 0, 0, 32)
+            row.Size = UDim2.new(1, 0, 0, 40)
             row.BackgroundColor3 = Color3.fromRGB(22, 22, 22)
             row.BackgroundTransparency = 0.05
             row.BorderSizePixel = 0
             Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
-            local nm = Instance.new("TextLabel", row)
-            nm.Size = UDim2.new(1, -120, 1, 0)
-            nm.Position = UDim2.new(0, 10, 0, 0)
-            nm.BackgroundTransparency = 1
+            MakeAvatar(row, p.UserId, 30, 6, 5)
             local tag = ""
             if IsWhitelisted(p) then tag = tag .. " 🛡" end
             if IsScriptUser(p) then tag = tag .. " 🧩" end
-            nm.Text = p.DisplayName .. tag
-            nm.TextColor3 = Color3.new(0.95, 0.95, 0.95)
-            nm.Font = Enum.Font.Gotham
-            nm.TextSize = 11
-            nm.TextXAlignment = Enum.TextXAlignment.Left
-            nm.TextTruncate = Enum.TextTruncate.AtEnd
+            MakeNameBlock(row, p.DisplayName .. tag, p.Name, 42, 175, 40)
             local sel = _G.XenoV5.ThreatTarget == p.Name
             local btn = Instance.new("TextButton", row)
-            btn.Size = UDim2.new(0, 105, 0, 22)
-            btn.Position = UDim2.new(1, -115, 0.5, -11)
+            btn.Size = UDim2.new(0, 100, 0, 24)
+            btn.Position = UDim2.new(1, -110, 0.5, -12)
             btn.BackgroundColor3 = sel and GetAccent()
                 or Color3.fromRGB(45, 45, 45)
             btn.Text = sel and T("selected") or T("select")
@@ -3963,26 +3981,18 @@ RefreshWhitelistUI = function()
             order = order + 1
             local row = Instance.new("Frame", wlListBox)
             row.LayoutOrder = order
-            row.Size = UDim2.new(1, 0, 0, 34)
+            row.Size = UDim2.new(1, 0, 0, 42)
             row.BackgroundColor3 = Color3.fromRGB(22, 22, 22)
             row.BackgroundTransparency = 0.05
             row.BorderSizePixel = 0
             Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
-            local nm = Instance.new("TextLabel", row)
-            nm.Size = UDim2.new(1, -120, 1, 0)
-            nm.Position = UDim2.new(0, 10, 0, 0)
-            nm.BackgroundTransparency = 1
+            MakeAvatar(row, p.UserId, 32, 6, 5)
             local tag = IsScriptUser(p) and " 🧩" or ""
-            nm.Text = p.DisplayName .. "  (@" .. p.Name .. ")" .. tag
-            nm.TextColor3 = Color3.new(0.95, 0.95, 0.95)
-            nm.Font = Enum.Font.Gotham
-            nm.TextSize = 11
-            nm.TextXAlignment = Enum.TextXAlignment.Left
-            nm.TextTruncate = Enum.TextTruncate.AtEnd
+            MakeNameBlock(row, p.DisplayName .. tag, p.Name, 44, 170, 42)
             local st = IsWhitelisted(p)
             local btn = Instance.new("TextButton", row)
-            btn.Size = UDim2.new(0, 105, 0, 24)
-            btn.Position = UDim2.new(1, -115, 0.5, -12)
+            btn.Size = UDim2.new(0, 100, 0, 24)
+            btn.Position = UDim2.new(1, -110, 0.5, -12)
             btn.BackgroundColor3 = st and GetAccent()
                 or Color3.fromRGB(45, 45, 45)
             btn.Text = st and T("protected") or T("protect")
@@ -4027,7 +4037,7 @@ Players.PlayerRemoving:Connect(function(p)
     if RefreshThreatUI then pcall(RefreshThreatUI) end
 end)
 
-local usersInfo = nil
+local usersInfo, netInfo = nil, nil
 CreateSection(tabSystem, "s_iface")
 CreateDropdown(tabSystem, "lang", "Language", LANG_LIST, "English",
     function()
@@ -4039,7 +4049,7 @@ CreateDropdown(tabSystem, "lang", "Language", LANG_LIST, "English",
         if RefreshUsersUI then pcall(RefreshUsersUI) end
     end)
 CreateDropdown(tabSystem, "accent", "AccentColor",
-    {"Green", "Blue", "Red", "Purple", "Orange", "Cyan", "Pink"},
+    {"Green","Blue","Red","Purple","Orange","Cyan","Pink"},
     "Green", function() ApplyAccent() end)
 CreateSlider(tabSystem, "uiscale", "UIScale", 80, 130, 100, 0,
     function() ApplyScale() end)
@@ -4047,6 +4057,16 @@ CreateSlider(tabSystem, "uiop", "UIOpacity", 10, 100, 95, 0,
     function() ApplyOpacity() end)
 CreateToggle(tabSystem, "blur", "MenuBlur", function(s) ApplyBlur(s) end)
 CreateToggle(tabSystem, "notif", "Notifications")
+
+CreateSection(tabSystem, "s_net")
+CreateToggle(tabSystem, "use_relay", "UseRelay")
+CreateTextBox(tabSystem, "relay_url", "RelayURL", "http://127.0.0.1:8080")
+CreateTextBox(tabSystem, "relay_room", "RelayRoom", "normalniy")
+CreateToggle(tabSystem, "use_chat", "UseChatFallback")
+CreateToggle(tabSystem, "sharedb", "SharedBuilder")
+CreateToggle(tabSystem, "detect", "DetectUsers")
+CreateToggle(tabSystem, "broadcast", "BroadcastPresence")
+netInfo = CreateInfoLabel(tabSystem, 40)
 
 CreateSection(tabSystem, "s_sys")
 CreateMenuKeyRow(tabSystem)
@@ -4069,9 +4089,6 @@ end)
 CreateToggle(tabSystem, "debug", "DebugMode", function()
     ApplyDebugVisibility()
 end)
-CreateToggle(tabSystem, "detect", "DetectUsers")
-CreateToggle(tabSystem, "broadcast", "BroadcastPresence")
-CreateToggle(tabSystem, "sharedb", "SharedBuilder")
 CreateToggle(tabSystem, "saves", "SaveSettings", function(state)
     SaveSettingsToggleFile(state)
     if state then SaveSettings(true) end
@@ -4103,31 +4120,156 @@ CreateButton(tabSystem, "wipe", function()
 end)
 
 CreateSection(tabSystem, "s_users")
-usersInfo = CreateInfoLabel(tabSystem, 70)
+usersInfo = CreateInfoLabel(tabSystem, 80)
 RefreshUsersUI = function()
     if not Alive() then return end
-    if not usersInfo or not usersInfo.Parent then return end
-    local names = {}
-    for _, p in pairs(Players:GetPlayers()) do
-        if p ~= player and IsScriptUser(p) then
-            local e = scriptUsers[p.Name]
-            table.insert(names, "🧩 " .. p.DisplayName
-                .. " (v" .. tostring(e and e.ver or "?") .. ")")
+    if usersInfo and usersInfo.Parent then
+        local names = {}
+        for _, p in pairs(Players:GetPlayers()) do
+            if p ~= player and IsScriptUser(p) then
+                local e = scriptUsers[p.Name]
+                table.insert(names, "🧩 " .. p.DisplayName
+                    .. " (@" .. p.Name .. ")")
+            end
+        end
+        if #names == 0 then
+            usersInfo.Text = T("s_users") .. ": " .. T("users_none")
+        else
+            usersInfo.Text = T("s_users") .. ": " .. #names
+                .. "\n" .. table.concat(names, "\n")
         end
     end
-    if #names == 0 then
-        usersInfo.Text = T("s_users") .. ": " .. T("users_none")
-    else
-        usersInfo.Text = T("s_users") .. ": " .. #names
-            .. "\n" .. table.concat(names, "\n")
+    if netInfo and netInfo.Parent then
+        local httpOk = NM.httpFn ~= nil
+        netInfo.Text = string.format(
+            "%s: %s | http=%s | url=%s\nroom=%s  sent=%d  recv=%d  seq=%d",
+            T("net_status"), NM.status, tostring(httpOk),
+            (NM.Url() == "" and "-" or NM.Url()),
+            NM.Room(), NM.sentCount, NM.recvCount, NM.lastSeq)
     end
 end
 task.spawn(function()
     while Alive() do
-        task.wait(3)
+        task.wait(1)
         if RefreshUsersUI then pcall(RefreshUsersUI) end
     end
 end)
+
+-- [CHAT TAB]
+local chatBox, chatInput = nil, nil
+CreateSection(tabChat, "s_chat")
+do
+    local host = GetHost(tabChat)
+    chatBox = Instance.new("ScrollingFrame", host)
+    chatBox.LayoutOrder = NextOrder(host)
+    chatBox.Size = UDim2.new(1, 0, 0, 250)
+    chatBox.BackgroundColor3 = Color3.fromRGB(18, 18, 18)
+    chatBox.BackgroundTransparency = 0.1
+    chatBox.BorderSizePixel = 0
+    chatBox.ScrollBarThickness = 3
+    chatBox.ScrollBarImageColor3 = GetAccent()
+    chatBox.CanvasSize = UDim2.new(0, 0, 0, 0)
+    pcall(function() chatBox.AutomaticCanvasSize = Enum.AutomaticSize.Y end)
+    Instance.new("UICorner", chatBox).CornerRadius = UDim.new(0, 6)
+    RegisterAccent(chatBox, "ScrollBarImageColor3")
+    RegisterBG(chatBox, 0.1)
+    local cl = Instance.new("UIListLayout", chatBox)
+    cl.Padding = UDim.new(0, 6)
+    cl.SortOrder = Enum.SortOrder.LayoutOrder
+    local cp = Instance.new("UIPadding", chatBox)
+    cp.PaddingTop = UDim.new(0, 6)
+    cp.PaddingLeft = UDim.new(0, 6)
+    cp.PaddingRight = UDim.new(0, 6)
+end
+
+chatMsgOrder = 0
+AppendChatUI = function(name, disp, text)
+    if not Alive() then return end
+    if not chatBox or not chatBox.Parent then return end
+    chatMsgOrder = chatMsgOrder + 1
+    local row = Instance.new("Frame", chatBox)
+    row.LayoutOrder = chatMsgOrder
+    row.Size = UDim2.new(1, -6, 0, 52)
+    row.BackgroundColor3 = Color3.fromRGB(26, 26, 26)
+    row.BackgroundTransparency = 0.05
+    row.BorderSizePixel = 0
+    Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
+    local uid = 0
+    for _, p in pairs(Players:GetPlayers()) do
+        if p.Name == name then uid = p.UserId break end
+    end
+    if uid == 0 and name == player.Name then uid = player.UserId end
+    if uid ~= 0 then
+        MakeAvatar(row, uid, 30, 6, 6)
+    else
+        local ph = Instance.new("Frame", row)
+        ph.Size = UDim2.new(0, 30, 0, 30)
+        ph.Position = UDim2.new(0, 6, 0, 6)
+        ph.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+        ph.BorderSizePixel = 0
+        Instance.new("UICorner", ph).CornerRadius = UDim.new(1, 0)
+    end
+    MakeNameBlock(row, disp, name, 42, 200, 52)
+    local body = Instance.new("TextLabel", row)
+    body.Size = UDim2.new(1, -50, 0, 18)
+    body.Position = UDim2.new(0, 42, 0, 32)
+    body.BackgroundTransparency = 1
+    body.Text = text
+    body.TextColor3 = Color3.fromRGB(225, 225, 225)
+    body.Font = Enum.Font.Gotham
+    body.TextSize = 11
+    body.TextXAlignment = Enum.TextXAlignment.Left
+    body.TextTruncate = Enum.TextTruncate.AtEnd
+    task.defer(function()
+        pcall(function()
+            chatBox.CanvasPosition = Vector2.new(0,
+                math.max(0, chatBox.AbsoluteCanvasSize.Y))
+        end)
+    end)
+end
+
+do
+    local host = GetHost(tabChat)
+    local row = Instance.new("Frame", host)
+    row.LayoutOrder = NextOrder(host)
+    row.Size = UDim2.new(1, 0, 0, 40)
+    row.BackgroundTransparency = 1
+    chatInput = Instance.new("TextBox", row)
+    chatInput.Size = UDim2.new(1, -90, 1, 0)
+    chatInput.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
+    chatInput.Text = ""
+    chatInput.TextColor3 = GetAccent()
+    chatInput.Font = Enum.Font.Gotham
+    chatInput.TextSize = 11
+    chatInput.ClearTextOnFocus = false
+    chatInput.TextXAlignment = Enum.TextXAlignment.Left
+    Instance.new("UICorner", chatInput).CornerRadius = UDim.new(0, 6)
+    RegisterAccent(chatInput, "TextColor3")
+    Loc(function() chatInput.PlaceholderText = T("chat_ph") end)
+    chatInput.PlaceholderColor3 = Color3.fromRGB(110, 110, 110)
+    local send = Instance.new("TextButton", row)
+    send.Size = UDim2.new(0, 84, 1, 0)
+    send.Position = UDim2.new(1, -84, 0, 0)
+    send.BackgroundColor3 = GetAccent()
+    send.TextColor3 = Color3.new(0, 0, 0)
+    send.Font = Enum.Font.GothamBold
+    send.TextSize = 11
+    Instance.new("UICorner", send).CornerRadius = UDim.new(0, 6)
+    RegisterAccent(send, "BackgroundColor3")
+    Loc(function() send.Text = T("chat_send") end)
+    local function doSend()
+        if not Alive() then return end
+        local txt = chatInput.Text
+        if txt == "" then return end
+        chatInput.Text = ""
+        NM.Send("C", {t = txt})
+        AppendChatUI(player.Name, player.DisplayName, txt)
+    end
+    send.MouseButton1Click:Connect(doSend)
+    chatInput.FocusLost:Connect(function(enter)
+        if enter then doSend() end
+    end)
+end
 
 CreateSection(tabBuilder, "s_mode")
 CreateToggle(tabBuilder, "pb_on", "PartBuilder")
