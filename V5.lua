@@ -5254,70 +5254,392 @@ end)
 SetupDeathListenerForChar(player.Character)
 
 -- =========================================================
--- [RELAY CONFIG] МЕНЯТЬ ТОЛЬКО ЭТИ ДВЕ СТРОКИ
+-- [NET + CHAT v2] только для тех, у кого скрипт, через релей
+-- МЕНЯЕШЬ ОДНУ СТРОКУ: NM_URL. Комната общая, кодов нет.
 -- =========================================================
-NM_RELAY_URL = "https://mm2normalniyhub.pythonanywhere.com/"
-NM_RELAY_ROOM = "normalniy-CHANGE_ME_9x7k2"
--- ROOM = приватная комната. Кто не знает имя — не увидит вас.
--- =========================================================
+NM_URL = "https://ТВОЙ_НИК.pythonanywhere.com"
+NM_ROOM = "normalniy-global"
+NM_HTTP = request or http_request or (syn and syn.request)
+NM_ID = tostring(player.UserId) .. "_" .. tostring(math.random(1000, 9999))
+NM_SEQ = 0
+NM_SENT = 0
+NM_RECV = 0
+NM_USERS = {}
+NM_PARTS = {}
+NM_ID_BY_PART = {}
+NM_PART_N = 0
+NM_CHAT_N = 0
+NM_STATUS = "init"
 
-do
-    local function trim(s)
-        return tostring(s or ""):gsub("%s+$", ""):gsub("^%s+", "")
+if _G.XenoV5.SharedBuilder == nil then _G.XenoV5.SharedBuilder = true end
+
+function NM_Alive()
+    if Alive then return Alive() end
+    return true
+end
+
+function NM_Folder()
+    if GetPartsFolder then return GetPartsFolder() end
+    local f = workspace:FindFirstChild("NormalniyBuilderParts")
+    if not f then
+        f = Instance.new("Folder")
+        f.Name = "NormalniyBuilderParts"
+        f.Parent = workspace
     end
-    NM_RELAY_URL = trim(NM_RELAY_URL)
-    NM_RELAY_ROOM = trim(NM_RELAY_ROOM)
+    return f
+end
 
-    if type(NM) == "table" then
-        function NM.Url() return NM_RELAY_URL end
-        function NM.Room() return NM_RELAY_ROOM end
-        _G.XenoV5.RelayURL = NM_RELAY_URL
-        _G.XenoV5.RelayRoom = NM_RELAY_ROOM
-        _G.XenoV5.UseRelay = true
-        if type(UpdateToggleVisual) == "function" then
-            pcall(UpdateToggleVisual, "UseRelay", true)
-        end
-        if NM.lastSeq == nil then NM.lastSeq = 0 end
-    end
-
-    -- прячем поля URL/Room из System: пользователю они не нужны
-    pcall(function()
-        if not screenGui then return end
-        for _, d in pairs(screenGui:GetDescendants()) do
-            if d:IsA("TextBox") then
-                local ph = tostring(d.PlaceholderText or "")
-                if ph:find("127.0.0.1", 1, true)
-                    or ph == "normalniy" then
-                    if d.Parent and d.Parent:IsA("Frame") then
-                        d.Parent.Visible = false
-                    end
-                end
-            end
-        end
-    end)
-
-    -- строка статуса instead полей
-    pcall(function()
-        if type(tabSystem) ~= "userdata" and type(tabSystem) ~= "table" then
-            return
-        end
-    end)
-
-    if type(Log) == "function" then
-        Log("OK", "RELAY", "hardcoded url=" .. NM_RELAY_URL
-            .. " room=" .. NM_RELAY_ROOM)
-    else
-        print("[NORMALNIY][RELAY] url=" .. NM_RELAY_URL
-            .. " room=" .. NM_RELAY_ROOM)
-    end
-
-    -- принудительный первый пакет присутствия
+function NM_Post(kind, data)
+    if not NM_Alive() then return end
+    if not NM_HTTP then NM_STATUS = "no-http" return end
+    NM_SENT = NM_SENT + 1
+    NM_STATUS = "relay"
+    local body = HttpService:JSONEncode({
+        room = NM_ROOM, from = NM_ID,
+        name = player.Name, disp = player.DisplayName,
+        kind = kind, data = data,
+    })
     task.spawn(function()
-        task.wait(2)
-        if type(NM) == "table" and type(NM.Send) == "function" then
-            NM.Send("H", {v = tostring(SCRIPT_VERSION)})
-        end
+        pcall(function()
+            NM_HTTP({
+                Url = NM_URL,
+                Method = "POST",
+                Headers = {["Content-Type"] = "application/json"},
+                Body = body,
+            })
+        end)
     end)
 end
+
+function NM_MakePart(d)
+    local old = NM_PARTS[tostring(d.id)]
+    if old and old.Parent then pcall(function() old:Destroy() end) end
+    local p = Instance.new("Part")
+    p.Size = Vector3.new(d.sx or 4, d.sy or 4, d.sz or 4)
+    p.Color = Color3.fromRGB(d.r or 255, d.g or 60, d.b or 60)
+    pcall(function() p.Material = Enum.Material[d.mat] end)
+    pcall(function() p.Shape = Enum.PartType[d.shape] end)
+    p.Transparency = d.tr or 0
+    p.Anchored = (d.an == 1)
+    p.CanCollide = (d.co == 1)
+    p.CFrame = CFrame.new(d.x or 0, d.y or 0, d.z or 0)
+    p.Name = "NMP_" .. tostring(d.id)
+    p.Parent = NM_Folder()
+    NM_PARTS[tostring(d.id)] = p
+    NM_ID_BY_PART[p] = tostring(d.id)
+    return p
+end
+
+function NM_ApplyBuild(d)
+    if not _G.XenoV5.SharedBuilder then return end
+    if not d or not d.op then return end
+    local id = tostring(d.id)
+    if d.op == "s" then
+        NM_MakePart(d)
+    elseif d.op == "g" or d.op == "k" then
+        local p = NM_PARTS[id]
+        if p and p.Parent then
+            local m = (d.op == "g") and 1.25 or 0.8
+            local ns = p.Size * m
+            p.Size = Vector3.new(math.clamp(ns.X, 0.5, 60),
+                math.clamp(ns.Y, 0.5, 60), math.clamp(ns.Z, 0.5, 60))
+        end
+    elseif d.op == "p" then
+        local p = NM_PARTS[id]
+        if p and p.Parent then
+            p.Color = Color3.fromRGB(d.r or 255, d.g or 255, d.b or 255)
+            pcall(function() p.Material = Enum.Material[d.mat] end)
+            p.Transparency = d.tr or 0
+        end
+    elseif d.op == "d" then
+        local p = NM_PARTS[id]
+        if p then pcall(function() p:Destroy() end) end
+        NM_PARTS[id] = nil
+    elseif d.op == "c" then
+        NM_Folder():ClearAllChildren()
+        NM_PARTS = {}
+        NM_ID_BY_PART = {}
+    end
+end
+
+NM_AddChatRow = nil
+
+function NM_OnMsg(m)
+    if not m or m.from == NM_ID then return end
+    NM_RECV = NM_RECV + 1
+    NM_USERS[tostring(m.name)] = {disp = m.disp, t = tick()}
+    if m.kind == "C" then
+        if NM_AddChatRow then
+            pcall(NM_AddChatRow, m.name, m.disp, tostring(m.data and m.data.t))
+        end
+    elseif m.kind == "B" then
+        pcall(NM_ApplyBuild, m.data)
+    end
+end
+
+task.spawn(function()
+    task.wait(1)
+    while NM_Alive() do
+        if NM_HTTP then
+            NM_STATUS = "relay"
+            pcall(function()
+                local res = NM_HTTP({
+                    Url = NM_URL .. "?room=" .. NM_ROOM
+                        .. "&after=" .. tostring(NM_SEQ),
+                    Method = "GET",
+                })
+                local body = res and (res.Body or res.body)
+                if body then
+                    local d = HttpService:JSONDecode(body)
+                    for _, m in ipairs(d.msgs or {}) do
+                        if (m.seq or 0) > NM_SEQ then NM_SEQ = m.seq end
+                        NM_OnMsg(m)
+                    end
+                end
+            end)
+        else
+            NM_STATUS = "no-http"
+        end
+        task.wait(0.6)
+    end
+end)
+
+task.spawn(function()
+    task.wait(2)
+    while NM_Alive() do
+        NM_Post("H", {v = "hub"})
+        task.wait(15)
+    end
+end)
+
+-- === перехват стройки ===
+if SpawnPartAt then
+    NM_OrigSpawn = SpawnPartAt
+    SpawnPartAt = function(pos)
+        local part = NM_OrigSpawn(pos)
+        if part and _G.XenoV5.SharedBuilder then
+            NM_PART_N = NM_PART_N + 1
+            local id = tostring(player.UserId % 100000) .. "_" .. NM_PART_N
+            NM_PARTS[id] = part
+            NM_ID_BY_PART[part] = id
+            local c = part.Color
+            NM_Post("B", {op = "s", id = id,
+                x = part.Position.X, y = part.Position.Y, z = part.Position.Z,
+                sx = part.Size.X, sy = part.Size.Y, sz = part.Size.Z,
+                r = math.floor(c.R * 255), g = math.floor(c.G * 255),
+                b = math.floor(c.B * 255),
+                mat = part.Material.Name, shape = part.Shape.Name,
+                tr = part.Transparency,
+                an = part.Anchored and 1 or 0,
+                co = part.CanCollide and 1 or 0})
+        end
+        return part
+    end
+end
+
+if EditLastPart then
+    NM_OrigEdit = EditLastPart
+    EditLastPart = function(mode)
+        local before = lastBuiltPart
+        NM_OrigEdit(mode)
+        if not _G.XenoV5.SharedBuilder then return end
+        local id = before and NM_ID_BY_PART[before]
+        if not id then return end
+        if mode == "grow" or mode == "shrink" then
+            NM_Post("B", {op = (mode == "grow") and "g" or "k", id = id})
+        elseif mode == "paint" then
+            local p = NM_PARTS[id]
+            if p and p.Parent then
+                local c = p.Color
+                NM_Post("B", {op = "p", id = id,
+                    r = math.floor(c.R * 255), g = math.floor(c.G * 255),
+                    b = math.floor(c.B * 255),
+                    mat = p.Material.Name, tr = p.Transparency})
+            end
+        elseif mode == "delete" then
+            NM_Post("B", {op = "d", id = id})
+            NM_PARTS[id] = nil
+        end
+    end
+end
+
+if ClearAllParts then
+    NM_OrigClear = ClearAllParts
+    ClearAllParts = function()
+        NM_OrigClear()
+        NM_PARTS = {}
+        NM_ID_BY_PART = {}
+        if _G.XenoV5.SharedBuilder then NM_Post("B", {op = "c"}) end
+    end
+end
+
+-- === вкладка CHAT ===
+NM_TAB = CreateTab("Chat", "💬")
+CreateSection(NM_TAB, "Чат скрипта")
+NM_CHATBOX = nil
+do
+    local host = NM_TAB
+    if GetHost then host = GetHost(NM_TAB) or NM_TAB end
+    NM_CHATBOX = Instance.new("ScrollingFrame", host)
+    NM_CHATBOX.Size = UDim2.new(1, 0, 0, 250)
+    NM_CHATBOX.BackgroundColor3 = Color3.fromRGB(18, 18, 18)
+    NM_CHATBOX.BackgroundTransparency = 0.1
+    NM_CHATBOX.BorderSizePixel = 0
+    NM_CHATBOX.ScrollBarThickness = 3
+    NM_CHATBOX.CanvasSize = UDim2.new(0, 0, 0, 0)
+    pcall(function()
+        NM_CHATBOX.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    end)
+    Instance.new("UICorner", NM_CHATBOX).CornerRadius = UDim.new(0, 6)
+    local l = Instance.new("UIListLayout", NM_CHATBOX)
+    l.Padding = UDim.new(0, 6)
+    l.SortOrder = Enum.SortOrder.LayoutOrder
+    local p = Instance.new("UIPadding", NM_CHATBOX)
+    p.PaddingTop = UDim.new(0, 6)
+    p.PaddingLeft = UDim.new(0, 6)
+    p.PaddingRight = UDim.new(0, 6)
+end
+
+NM_AddChatRow = function(name, disp, text)
+    if not NM_CHATBOX or not NM_CHATBOX.Parent then return end
+    NM_CHAT_N = NM_CHAT_N + 1
+    local row = Instance.new("Frame", NM_CHATBOX)
+    row.LayoutOrder = NM_CHAT_N
+    row.Size = UDim2.new(1, -6, 0, 54)
+    row.BackgroundColor3 = Color3.fromRGB(26, 26, 26)
+    row.BackgroundTransparency = 0.05
+    row.BorderSizePixel = 0
+    Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
+    local uid = 0
+    for _, p in pairs(Players:GetPlayers()) do
+        if p.Name == name then uid = p.UserId break end
+    end
+    if uid == 0 and name == player.Name then uid = player.UserId end
+    local av = Instance.new("ImageLabel", row)
+    av.Size = UDim2.new(0, 32, 0, 32)
+    av.Position = UDim2.new(0, 6, 0, 6)
+    av.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+    av.BorderSizePixel = 0
+    if uid ~= 0 then
+        av.Image = "rbxthumb://type=AvatarHeadShot&id="
+            .. tostring(uid) .. "&w=150&h=150"
+    end
+    Instance.new("UICorner", av).CornerRadius = UDim.new(1, 0)
+    local dn = Instance.new("TextLabel", row)
+    dn.Size = UDim2.new(1, -50, 0, 15)
+    dn.Position = UDim2.new(0, 44, 0, 5)
+    dn.BackgroundTransparency = 1
+    dn.Text = tostring(disp or name)
+    dn.TextColor3 = Color3.new(1, 1, 1)
+    dn.Font = Enum.Font.GothamBold
+    dn.TextSize = 11
+    dn.TextXAlignment = Enum.TextXAlignment.Left
+    dn.TextTruncate = Enum.TextTruncate.AtEnd
+    local un = Instance.new("TextLabel", row)
+    un.Size = UDim2.new(1, -50, 0, 13)
+    un.Position = UDim2.new(0, 44, 0, 20)
+    un.BackgroundTransparency = 1
+    un.Text = "@" .. tostring(name)
+    un.TextColor3 = Color3.fromRGB(165, 165, 165)
+    un.Font = Enum.Font.Gotham
+    un.TextSize = 10
+    un.TextXAlignment = Enum.TextXAlignment.Left
+    local body = Instance.new("TextLabel", row)
+    body.Size = UDim2.new(1, -50, 0, 18)
+    body.Position = UDim2.new(0, 44, 0, 34)
+    body.BackgroundTransparency = 1
+    body.Text = tostring(text)
+    body.TextColor3 = Color3.fromRGB(225, 225, 225)
+    body.Font = Enum.Font.Gotham
+    body.TextSize = 11
+    body.TextXAlignment = Enum.TextXAlignment.Left
+    body.TextTruncate = Enum.TextTruncate.AtEnd
+    task.defer(function()
+        pcall(function()
+            NM_CHATBOX.CanvasPosition = Vector2.new(0,
+                math.max(0, NM_CHATBOX.AbsoluteCanvasSize.Y))
+        end)
+    end)
+end
+
+do
+    local host = NM_TAB
+    if GetHost then host = GetHost(NM_TAB) or NM_TAB end
+    local row = Instance.new("Frame", host)
+    row.Size = UDim2.new(1, 0, 0, 40)
+    row.BackgroundTransparency = 1
+    NM_INPUT = Instance.new("TextBox", row)
+    NM_INPUT.Size = UDim2.new(1, -90, 1, 0)
+    NM_INPUT.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
+    NM_INPUT.Text = ""
+    NM_INPUT.PlaceholderText = "Сообщение всем со скриптом..."
+    NM_INPUT.PlaceholderColor3 = Color3.fromRGB(110, 110, 110)
+    NM_INPUT.TextColor3 = Color3.fromRGB(0, 255, 128)
+    NM_INPUT.Font = Enum.Font.Gotham
+    NM_INPUT.TextSize = 11
+    NM_INPUT.ClearTextOnFocus = false
+    NM_INPUT.TextXAlignment = Enum.TextXAlignment.Left
+    Instance.new("UICorner", NM_INPUT).CornerRadius = UDim.new(0, 6)
+    local send = Instance.new("TextButton", row)
+    send.Size = UDim2.new(0, 84, 1, 0)
+    send.Position = UDim2.new(1, -84, 0, 0)
+    send.BackgroundColor3 = Color3.fromRGB(0, 255, 128)
+    send.Text = "Отправить"
+    send.TextColor3 = Color3.new(0, 0, 0)
+    send.Font = Enum.Font.GothamBold
+    send.TextSize = 11
+    Instance.new("UICorner", send).CornerRadius = UDim.new(0, 6)
+    NM_DoSend = function()
+        if not NM_Alive() then return end
+        local txt = NM_INPUT.Text
+        if txt == "" then return end
+        NM_INPUT.Text = ""
+        NM_Post("C", {t = txt})
+        NM_AddChatRow(player.Name, player.DisplayName, txt)
+    end
+    send.MouseButton1Click:Connect(NM_DoSend)
+    NM_INPUT.FocusLost:Connect(function(enter)
+        if enter then NM_DoSend() end
+    end)
+end
+
+CreateSection(NM_TAB, "Синхронизация")
+CreateToggle(NM_TAB, "Общая стройка (релей)", "SharedBuilder")
+NM_NETINFO = nil
+if CreateInfoLabel then
+    NM_NETINFO = CreateInfoLabel(NM_TAB, 40)
+else
+    local host = NM_TAB
+    if GetHost then host = GetHost(NM_TAB) or NM_TAB end
+    NM_NETINFO = Instance.new("TextLabel", host)
+    NM_NETINFO.Size = UDim2.new(1, 0, 0, 40)
+    NM_NETINFO.BackgroundColor3 = Color3.fromRGB(18, 18, 18)
+    NM_NETINFO.BackgroundTransparency = 0.1
+    NM_NETINFO.TextColor3 = Color3.fromRGB(160, 200, 255)
+    NM_NETINFO.Font = Enum.Font.Gotham
+    NM_NETINFO.TextSize = 10
+    NM_NETINFO.TextWrapped = true
+    Instance.new("UICorner", NM_NETINFO).CornerRadius = UDim.new(0, 6)
+end
+
+task.spawn(function()
+    while NM_Alive() do
+        task.wait(1)
+        pcall(function()
+            if not NM_NETINFO or not NM_NETINFO.Parent then return end
+            local n = 0
+            for _, e in pairs(NM_USERS) do
+                if tick() - e.t < 60 then n = n + 1 end
+            end
+            NM_NETINFO.Text = string.format(
+                "net=%s  http=%s\nсо скриптом: %d  sent=%d  recv=%d  seq=%d",
+                NM_STATUS, tostring(NM_HTTP ~= nil), n,
+                NM_SENT, NM_RECV, NM_SEQ)
+        end)
+    end
+end)
+
+print("[NORMALNIY][NET] room=" .. NM_ROOM .. " url=" .. NM_URL
+    .. " http=" .. tostring(NM_HTTP ~= nil))
 
 Notify("NORMALNIY MM2", "V" .. SCRIPT_VERSION .. " " .. T("loaded"), 5)
