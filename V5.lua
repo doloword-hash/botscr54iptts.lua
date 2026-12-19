@@ -5253,4 +5253,71 @@ player.CharacterAdded:Connect(function(c)
 end)
 SetupDeathListenerForChar(player.Character)
 
+-- =========================================================
+-- [RELAY CONFIG] МЕНЯТЬ ТОЛЬКО ЭТИ ДВЕ СТРОКИ
+-- =========================================================
+NM_RELAY_URL = "https://mm2normalniyhub.pythonanywhere.com/"
+NM_RELAY_ROOM = "normalniy-CHANGE_ME_9x7k2"
+-- ROOM = приватная комната. Кто не знает имя — не увидит вас.
+-- =========================================================
+
+do
+    local function trim(s)
+        return tostring(s or ""):gsub("%s+$", ""):gsub("^%s+", "")
+    end
+    NM_RELAY_URL = trim(NM_RELAY_URL)
+    NM_RELAY_ROOM = trim(NM_RELAY_ROOM)
+
+    if type(NM) == "table" then
+        function NM.Url() return NM_RELAY_URL end
+        function NM.Room() return NM_RELAY_ROOM end
+        _G.XenoV5.RelayURL = NM_RELAY_URL
+        _G.XenoV5.RelayRoom = NM_RELAY_ROOM
+        _G.XenoV5.UseRelay = true
+        if type(UpdateToggleVisual) == "function" then
+            pcall(UpdateToggleVisual, "UseRelay", true)
+        end
+        if NM.lastSeq == nil then NM.lastSeq = 0 end
+    end
+
+    -- прячем поля URL/Room из System: пользователю они не нужны
+    pcall(function()
+        if not screenGui then return end
+        for _, d in pairs(screenGui:GetDescendants()) do
+            if d:IsA("TextBox") then
+                local ph = tostring(d.PlaceholderText or "")
+                if ph:find("127.0.0.1", 1, true)
+                    or ph == "normalniy" then
+                    if d.Parent and d.Parent:IsA("Frame") then
+                        d.Parent.Visible = false
+                    end
+                end
+            end
+        end
+    end)
+
+    -- строка статуса instead полей
+    pcall(function()
+        if type(tabSystem) ~= "userdata" and type(tabSystem) ~= "table" then
+            return
+        end
+    end)
+
+    if type(Log) == "function" then
+        Log("OK", "RELAY", "hardcoded url=" .. NM_RELAY_URL
+            .. " room=" .. NM_RELAY_ROOM)
+    else
+        print("[NORMALNIY][RELAY] url=" .. NM_RELAY_URL
+            .. " room=" .. NM_RELAY_ROOM)
+    end
+
+    -- принудительный первый пакет присутствия
+    task.spawn(function()
+        task.wait(2)
+        if type(NM) == "table" and type(NM.Send) == "function" then
+            NM.Send("H", {v = tostring(SCRIPT_VERSION)})
+        end
+    end)
+end
+
 Notify("NORMALNIY MM2", "V" .. SCRIPT_VERSION .. " " .. T("loaded"), 5)
