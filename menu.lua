@@ -1,7 +1,8 @@
 --==================================================================--
---   N E O N : // C T R L   ·   v8.0 RELEASE
---   velocity · fly · vfly · smart mini panel · usage analytics · config
---   RightShift окно · M мини · V velocity · F полёт · B VFLY · G блинк · H разморозка
+--   N E O N : // C T R L   ·   v10.0 RELEASE
+--   velocity · fly · vfly · spin · esp(fixed) · click teleport · mini
+--   RShift окно · M мини · V velocity · F полёт · B VFLY · N SPIN · K ESP
+--   Ctrl + ЛКМ — телепорт в точку клика (клавиша меняется) · G блинк · H разморозка
 --==================================================================--
 
 local Players = game:GetService("Players")
@@ -10,6 +11,8 @@ local UIS = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 local StarterGui = game:GetService("StarterGui")
 local HttpService = game:GetService("HttpService")
+local GuiService = game:GetService("GuiService")
+local Debris = game:GetService("Debris")
 
 local plr = Players.LocalPlayer
 if not plr then
@@ -17,10 +20,10 @@ if not plr then
 	return
 end
 
-local ID, TAG, INF = "NEON_CTRL_V8", "NeonV8", math.huge
+local ID, TAG, INF = "NEON_CTRL_V10", "NeonV10", math.huge
 local ENV = (getgenv and getgenv()) or _G
 
-for _, key in ipairs({"QwenSpeedJumpGui", "NEON_CTRL_V3", "NEON_CTRL_V4", "NEON_CTRL_V5", "NEON_CTRL_V6", "NEON_CTRL_V7", ID}) do
+for _, key in ipairs({"QwenSpeedJumpGui","NEON_CTRL_V3","NEON_CTRL_V4","NEON_CTRL_V5","NEON_CTRL_V6","NEON_CTRL_V7","NEON_CTRL_V8","NEON_CTRL_V9",ID}) do
 	local old = ENV[key]
 	if type(old) == "table" then
 		if old.unload then pcall(old.unload) end
@@ -37,15 +40,28 @@ end
 ----------------------------------------------------------------
 local DEFAULTS = {
 	WalkSpeed = 16, JumpPower = 50, HipHeight = 0, HipTouched = false,
+	HipMax = 200, HipMin = -20,
 	Gravity = 196.2, LockGravity = false, Loop = true, InfJump = false, AntiVoid = true,
 
 	VelMode = "off", VelSpeed = 60, Accel = 0.2,
 	Fly = false, FlySpeed = 60, FlyVertical = 45,
 	Noclip = false, BreakJoints = true, BlinkDist = 25,
 
+	Spin = false, SpinSpeed = 720, SpinAxis = "yaw", SpinInAirOnly = false,
+
 	VFly = false, VFlyMode = "auto", VFlySpeed = 90, VFlyVertical = 60,
 	VFlyBoost = 2.5, VFlyAccel = 0.15, VFlyTurn = true, VFlyLevel = false,
 	VFlyAuto = false, VFlyNoclip = false,
+
+	ESP = false, ESPChams = true, ESPBox = false, ESPName = true,
+	ESPHealth = true, ESPDist = true, ESPTracer = false, ESPTeamCheck = false,
+	ESPMaxDist = 1500, ESPFill = 0.72, ESPOutline = 0.05, ESPHue = 0.33,
+	ESPColorMode = "team", ESPRate = 8, ESPTextSize = 14, ESPTracerWidth = 2,
+
+	ClickTP = true, ClickTPRange = 1200, ClickTPHeight = 4,
+	ClickTPMode = "instant", ClickTPPreview = true, ClickTPMarker = true,
+	ClickTPIgnoreChars = true, ClickTPSkipInvisible = true,
+	ClickTPVehicle = true, ClickTPTouch = false, ClickTPKeepRot = true,
 
 	HideGui = false, AutoHideNew = false,
 	CoreChat = true, CoreBackpack = true, CoreList = true, CoreHealth = true,
@@ -58,14 +74,15 @@ local DEFAULTS = {
 	MiniShow = true, MiniLock = false, MiniFold = false,
 	MiniScale = 1, MiniAlpha = 0.06, MiniW = 244, MiniX = 24, MiniY = 150,
 	MiniMode = "auto", MiniCount = 8,
-	MiniItems = {"walkspeed", "jumppower", "velmode", "velspeed", "fly", "flyspeed", "vfly", "noclip"},
+	MiniItems = {"walkspeed","jumppower","velmode","fly","spin","esp","clicktp","noclip"},
 	MiniPins = {},
 
 	AutoSave = true, AutoLoad = true,
 
 	KeyToggle = Enum.KeyCode.RightShift, KeyMini = Enum.KeyCode.M, KeyVel = Enum.KeyCode.V,
-	KeyFly = Enum.KeyCode.F, KeyVFly = Enum.KeyCode.B, KeyBlink = Enum.KeyCode.G,
-	KeyUnfreeze = Enum.KeyCode.H,
+	KeyFly = Enum.KeyCode.F, KeyVFly = Enum.KeyCode.B, KeySpin = Enum.KeyCode.N,
+	KeyESP = Enum.KeyCode.K, KeyBlink = Enum.KeyCode.G, KeyUnfreeze = Enum.KeyCode.H,
+	ClickTPKey = Enum.KeyCode.LeftControl,
 }
 
 local S = {}
@@ -82,24 +99,20 @@ end
 local PLAIN, KEYFIELDS, LISTFIELDS = {}, {}, {}
 for k, v in pairs(DEFAULTS) do
 	local ty = typeof(v)
-	if ty == "EnumItem" then
-		table.insert(KEYFIELDS, k)
-	elseif ty == "table" then
-		table.insert(LISTFIELDS, k)
-	else
-		table.insert(PLAIN, k)
-	end
+	if ty == "EnumItem" then table.insert(KEYFIELDS, k)
+	elseif ty == "table" then table.insert(LISTFIELDS, k)
+	else table.insert(PLAIN, k) end
 end
 table.sort(PLAIN)
 table.sort(KEYFIELDS)
 table.sort(LISTFIELDS)
 
-local W, H = 680, 540
-local HEAD, FOOT, RAIL = 44, 26, 146
+local W, H = 700, 600
+local HEAD, FOOT, RAIL = 44, 26, 150
 local MH = {slider = 40, toggle = 28, cycle = 28, button = 28}
 
 local T, REG = {}, {paints = {}, glows = {}, grads = {}}
-local CH, MV, VH, STAT = {}, {}, {}, {}
+local CH, MV, VH, SP, ES, TP, STAT = {}, {}, {}, {}, {}, {}, {}
 local UI, PAGES, ACT = {}, {}, {}
 local RT = {
 	conns = {}, syncs = {}, registry = {}, readouts = {}, orders = {},
@@ -107,7 +120,7 @@ local RT = {
 	opened = true, activeTab = "move", searching = false, refreshing = false,
 	winOff = {x = 0, y = 0}, dirty = false, saved = nil, lastSave = "—",
 	toastN = 0, reported = {}, dragging = false,
-	miniSel = {}, miniSet = {}, miniSig = "", miniDirty = true, miniBuildAt = 0,
+	miniSel = {}, miniSet = {}, miniSig = "", miniDirty = true,
 	maxUses = 1, editorFilter = "all",
 }
 
@@ -115,13 +128,17 @@ CH.char, CH.hum, CH.root, CH.att, CH.lv = nil, nil, nil, nil, nil
 MV.method, MV.lastMode, MV.stuck, MV.idle, MV.lastPos, MV.cur = "velocity", "auto", 0, 0, nil, Vector3.zero
 VH.root, VH.bv, VH.bg, VH.vel, VH.collide = nil, nil, nil, Vector3.zero, {}
 VH.method, VH.stuck, VH.idle, VH.lastPos, VH.speed, VH.ownCd = "force", 0, 0, nil, 0, 0
+SP.bav = nil
+ES.items, ES.acc, ES.layer, ES.err = {}, 0, nil, nil
+TP.fx, TP.disc, TP.orb, TP.hover = nil, nil, nil, nil
+TP.last, TP.lastDist, TP.count, TP.token = nil, 0, 0, 0
 STAT.real, STAT.lastPos, STAT.safe, STAT.voidCd = 0, nil, nil, 0
 STAT.t, STAT.frames, STAT.fpsAcc, STAT.fps = 0, 0, 0, 60
 STAT.statAcc, STAT.slowAcc, STAT.cfgAcc, STAT.autoAcc = 0, 0, 0, 0
 
 local refresh, toast, applyAll, fitScale, layoutMini, setMiniOpen
 local renderPresets, syncHeader, setTab, setOpen, unload
-local rebuildMini, miniSelection, requestMini
+local rebuildMini, miniSelection
 
 local function bind(sig, fn)
 	local c = sig:Connect(fn)
@@ -247,6 +264,8 @@ local function applyTheme()
 		end
 	end
 	REG.grads = kd
+	if TP.disc then pcall(function() TP.disc.Color = T.neon end) end
+	if TP.orb then pcall(function() TP.orb.Color = T.neon2 end) end
 end
 
 local function tw(o, t, props, style)
@@ -289,6 +308,15 @@ local function scrollStyle(sf, thick)
 	return sf
 end
 
+local function downHeld()
+	if UIS:IsKeyDown(Enum.KeyCode.C) then return true end
+	if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then
+		if S.ClickTP and S.ClickTPKey == Enum.KeyCode.LeftControl then return false end
+		return true
+	end
+	return false
+end
+
 ----------------------------------------------------------------
 -- GUI ROOT
 ----------------------------------------------------------------
@@ -326,6 +354,17 @@ pcall(function()
 	elseif syn and syn.protect_gui then syn.protect_gui(screen) end
 end)
 
+ES.layer = new("Frame", {
+	Name = "TracerLayer", Size = UDim2.fromScale(1, 1),
+	BackgroundTransparency = 1, ZIndex = 1, Active = false,
+}, screen)
+
+do
+	local old = workspace:FindFirstChild(TAG .. "FX")
+	if old then pcall(function() old:Destroy() end) end
+	TP.fx = new("Folder", {Name = TAG .. "FX"}, workspace)
+end
+
 ----------------------------------------------------------------
 -- SOUND
 ----------------------------------------------------------------
@@ -335,6 +374,7 @@ do
 		off = {"rbxasset://sounds/electronicpingshort.wav", 0.85, 0.25},
 		click = {"rbxasset://sounds/clickfast.wav", 1.2, 0.30},
 		tab = {"rbxasset://sounds/swoosh.wav", 1.6, 0.20},
+		warp = {"rbxasset://sounds/electronicpingshort.wav", 2.2, 0.34},
 	}
 	UI.sounds, UI.sndDefs = {}, defs
 	for k, d in pairs(defs) do
@@ -366,6 +406,7 @@ local function bindChar(c)
 	CH.hum = c:FindFirstChildOfClass("Humanoid") or c:WaitForChild("Humanoid", 10)
 	CH.root = c:FindFirstChild("HumanoidRootPart") or c:WaitForChild("HumanoidRootPart", 10)
 	CH.att, CH.lv = nil, nil
+	SP.bav = nil
 	MV.lastPos, MV.stuck, MV.idle, MV.cur = nil, 0, 0, Vector3.zero
 	if CH.hum and not S.HipTouched then S.HipHeight = CH.hum.HipHeight end
 end
@@ -379,7 +420,9 @@ local function apply()
 		hum.UseJumpPower = true
 		hum.JumpPower = S.JumpPower
 		hum.JumpHeight = S.JumpPower * 0.144
-		if S.HipTouched then hum.HipHeight = S.HipHeight end
+		if S.HipTouched then
+			hum.HipHeight = math.clamp(S.HipHeight, S.HipMin, math.max(S.HipMax, 12))
+		end
 	end)
 	if S.LockGravity then pcall(function() workspace.Gravity = S.Gravity end) end
 end
@@ -521,7 +564,7 @@ local function movementStep(dt)
 	local dir, up = getMoveDir(), 0
 	if S.Fly then
 		if UIS:IsKeyDown(Enum.KeyCode.Space) then up = up + 1 end
-		if UIS:IsKeyDown(Enum.KeyCode.LeftControl) or UIS:IsKeyDown(Enum.KeyCode.C) then up = up - 1 end
+		if downHeld() then up = up - 1 end
 	end
 
 	local hs = S.Fly and S.FlySpeed or S.VelSpeed
@@ -578,6 +621,59 @@ local function movementStep(dt)
 			lv.Enabled = false
 		end
 	end
+end
+
+----------------------------------------------------------------
+-- SPIN
+----------------------------------------------------------------
+local function destroySpin()
+	if SP.bav then pcall(function() SP.bav:Destroy() end) end
+	SP.bav = nil
+	if CH.hum and CH.hum.Parent then
+		pcall(function() CH.hum.AutoRotate = true end)
+	end
+end
+
+local function spinStep()
+	local root, hum = CH.root, CH.hum
+	if not S.Spin or not root or not root.Parent or not hum then
+		if SP.bav then destroySpin() end
+		return
+	end
+	if S.SpinInAirOnly and hum.FloorMaterial ~= Enum.Material.Air then
+		if SP.bav then pcall(function() SP.bav.AngularVelocity = Vector3.zero end) end
+		pcall(function() hum.AutoRotate = true end)
+		return
+	end
+	if not SP.bav or SP.bav.Parent ~= root then
+		if SP.bav then pcall(function() SP.bav:Destroy() end) end
+		SP.bav = new("BodyAngularVelocity", {
+			Name = TAG .. "Spin", P = 1e5,
+			MaxTorque = Vector3.new(INF, INF, INF),
+			AngularVelocity = Vector3.zero,
+		}, root)
+	end
+	local rad = math.rad(S.SpinSpeed)
+	local axis = S.SpinAxis
+	local v, tq
+	if axis == "roll" then
+		v = Vector3.new(0, 0, rad)
+		tq = Vector3.new(0, 0, INF)
+	elseif axis == "pitch" then
+		v = Vector3.new(rad, 0, 0)
+		tq = Vector3.new(INF, 0, 0)
+	elseif axis == "all" then
+		v = Vector3.new(rad * 0.6, rad, rad * 0.6)
+		tq = Vector3.new(INF, INF, INF)
+	else
+		v = Vector3.new(0, rad, 0)
+		tq = Vector3.new(0, INF, 0)
+	end
+	pcall(function()
+		SP.bav.MaxTorque = tq
+		SP.bav.AngularVelocity = v
+		hum.AutoRotate = false
+	end)
 end
 
 ----------------------------------------------------------------
@@ -732,7 +828,7 @@ local function vflyStep(dt)
 
 	local up = 0
 	if UIS:IsKeyDown(Enum.KeyCode.Space) then up = 1 end
-	if UIS:IsKeyDown(Enum.KeyCode.LeftControl) or UIS:IsKeyDown(Enum.KeyCode.C) then up = -1 end
+	if downHeld() then up = -1 end
 
 	local boost = UIS:IsKeyDown(Enum.KeyCode.LeftShift) and S.VFlyBoost or 1
 	local target = move * (S.VFlySpeed * boost) + Vector3.new(0, up * S.VFlyVertical * boost, 0)
@@ -897,7 +993,496 @@ local function resetCamera()
 end
 
 ----------------------------------------------------------------
--- ACTION REGISTRY (единый источник для окна и мини-панели)
+-- ESP  (SelectionBox.Visible, ленивое создание, чистка слотов)
+----------------------------------------------------------------
+local function espNote(e)
+	ES.err = tostring(e):sub(1, 90)
+end
+
+local function espKill(o)
+	if o then pcall(function() o:Destroy() end) end
+end
+
+local function espDrop(p)
+	local it = ES.items[p]
+	if not it then return end
+	espKill(it.hl)
+	espKill(it.box)
+	espKill(it.bb)
+	espKill(it.tracer)
+	ES.items[p] = nil
+end
+
+local function espClear()
+	for p in pairs(ES.items) do espDrop(p) end
+	ES.items = {}
+	if ES.layer then
+		for _, c in ipairs(ES.layer:GetChildren()) do
+			if c:IsA("GuiObject") then pcall(function() c:Destroy() end) end
+		end
+	end
+end
+
+local function espColor(p, hum, dist)
+	local mode = S.ESPColorMode
+	if mode == "team" then
+		local ok, c = pcall(function() return p.TeamColor.Color end)
+		if ok and c then return c end
+		return T.neon
+	elseif mode == "custom" then
+		return Color3.fromHSV(S.ESPHue, 0.85, 1)
+	elseif mode == "health" then
+		local f = 1
+		pcall(function() f = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1) end)
+		return Color3.fromHSV(0.33 * f, 0.85, 1)
+	elseif mode == "distance" then
+		local f = math.clamp(dist / math.max(S.ESPMaxDist, 1), 0, 1)
+		return Color3.fromHSV(0.33 * (1 - f), 0.85, 1)
+	end
+	return T.neon
+end
+
+local function espChams(it, c, col, want)
+	if not want then
+		espKill(it.hl)
+		it.hl = nil
+		return
+	end
+	if not it.hl or not it.hl.Parent then
+		local ok, obj = pcall(function()
+			return new("Highlight", {
+				Name = TAG .. "Chams",
+				Adornee = c,
+				DepthMode = Enum.HighlightDepthMode.AlwaysOnTop,
+				FillColor = col,
+				OutlineColor = col,
+				FillTransparency = S.ESPFill,
+				OutlineTransparency = S.ESPOutline,
+				Enabled = true,
+			}, c)
+		end)
+		if not ok then espNote(obj) return end
+		it.hl = obj
+	end
+	pcall(function()
+		it.hl.Adornee = c
+		it.hl.FillColor = col
+		it.hl.OutlineColor = col
+		it.hl.FillTransparency = S.ESPFill
+		it.hl.OutlineTransparency = S.ESPOutline
+		it.hl.Enabled = true
+	end)
+end
+
+local function espBox(it, c, col, want)
+	if not want then
+		espKill(it.box)
+		it.box = nil
+		return
+	end
+	if not it.box or not it.box.Parent then
+		local ok, obj = pcall(function()
+			return new("SelectionBox", {
+				Name = TAG .. "Box",
+				Adornee = c,
+				Color3 = col,
+				Transparency = 0,
+				LineThickness = 0.06,
+				SurfaceColor3 = col,
+				SurfaceTransparency = 1,
+				Visible = true,
+			}, c)
+		end)
+		if not ok then espNote(obj) return end
+		it.box = obj
+	end
+	pcall(function()
+		it.box.Adornee = c
+		it.box.Color3 = col
+		it.box.Visible = true
+	end)
+end
+
+local function espTag(it, head, want)
+	if not want then
+		espKill(it.bb)
+		it.bb = nil
+		return
+	end
+	if not it.bb or not it.bb.Parent then
+		local ok, bb = pcall(function()
+			return new("BillboardGui", {
+				Name = TAG .. "Tag",
+				Adornee = head,
+				Size = UDim2.fromOffset(220, 52),
+				StudsOffsetWorldSpace = Vector3.new(0, 3.2, 0),
+				AlwaysOnTop = true,
+				Enabled = true,
+			}, screen)
+		end)
+		if not ok then espNote(bb) return end
+		it.bb = bb
+		it.name = new("TextLabel", {
+			Size = UDim2.new(1, 0, 0, 18), BackgroundTransparency = 1,
+			Text = "", Font = Enum.Font.GothamBold, TextSize = S.ESPTextSize,
+			TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.25,
+			TextStrokeColor3 = Color3.new(0, 0, 0), ZIndex = 2,
+		}, bb)
+		it.info = new("TextLabel", {
+			Position = UDim2.new(0, 0, 0, 20), Size = UDim2.new(1, 0, 0, 14),
+			BackgroundTransparency = 1, Text = "", Font = Enum.Font.Code,
+			TextSize = math.max(10, S.ESPTextSize - 3),
+			TextColor3 = Color3.fromRGB(210, 240, 220),
+			TextStrokeTransparency = 0.35, TextStrokeColor3 = Color3.new(0, 0, 0), ZIndex = 2,
+		}, bb)
+		it.barBack = new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 38),
+			Size = UDim2.fromOffset(120, 5), BackgroundColor3 = Color3.fromRGB(8, 12, 9),
+			BackgroundTransparency = 0.25, BorderSizePixel = 0, ZIndex = 2,
+		}, bb)
+		corner(it.barBack, 3)
+		it.bar = new("Frame", {
+			Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = T.neon,
+			BorderSizePixel = 0, ZIndex = 3,
+		}, it.barBack)
+		corner(it.bar, 3)
+	end
+	pcall(function()
+		it.bb.Adornee = head
+		it.bb.Enabled = true
+	end)
+end
+
+local function espTracerObj(it, want)
+	if not want then
+		espKill(it.tracer)
+		it.tracer = nil
+		return
+	end
+	if not it.tracer or not it.tracer.Parent then
+		it.tracer = new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0),
+			Size = UDim2.fromOffset(S.ESPTracerWidth, 10),
+			BackgroundColor3 = T.neon, BackgroundTransparency = 0.15,
+			BorderSizePixel = 0, Visible = false, ZIndex = 1,
+		}, ES.layer)
+	end
+end
+
+local function espUpdate()
+	if not S.ESP then
+		if next(ES.items) then espClear() end
+		return
+	end
+	local myRoot = CH.root
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= plr then
+			local sameTeam = S.ESPTeamCheck and p.Team and plr.Team and p.Team == plr.Team
+			local c = p.Character
+			local hum = c and c:FindFirstChildOfClass("Humanoid")
+			local hrp = c and (c:FindFirstChild("HumanoidRootPart") or c:FindFirstChildWhichIsA("BasePart"))
+			if sameTeam or not c or not hum or not hrp or hum.Health <= 0 then
+				espDrop(p)
+			else
+				local it = ES.items[p]
+				if not it or it.char ~= c then
+					espDrop(p)
+					it = {char = c}
+					ES.items[p] = it
+				end
+				local head = c:FindFirstChild("Head") or hrp
+				local dist = 0
+				if myRoot and myRoot.Parent then
+					dist = (myRoot.Position - hrp.Position).Magnitude
+				end
+				local vis = dist <= S.ESPMaxDist
+				local col = espColor(p, hum, dist)
+				it.root, it.hum, it.head, it.dist, it.color = hrp, hum, head, dist, col
+
+				espChams(it, c, col, vis and S.ESPChams)
+				espBox(it, c, col, vis and S.ESPBox)
+				espTag(it, head, vis and (S.ESPName or S.ESPHealth or S.ESPDist))
+				espTracerObj(it, vis and S.ESPTracer)
+
+				if it.bb and it.name then
+					pcall(function()
+						it.name.Visible = S.ESPName
+						it.name.Text = p.DisplayName
+						it.name.TextColor3 = col
+						it.name.TextSize = S.ESPTextSize
+						it.info.TextSize = math.max(10, S.ESPTextSize - 3)
+						local bits = {}
+						if S.ESPDist then table.insert(bits, string.format("%.0f m", dist)) end
+						if S.ESPHealth then table.insert(bits, string.format("HP %.0f", math.max(0, hum.Health))) end
+						it.info.Text = table.concat(bits, "  ·  ")
+						it.info.Visible = #bits > 0
+						local f = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
+						it.barBack.Visible = S.ESPHealth
+						it.bar.Size = UDim2.new(f, 0, 1, 0)
+						it.bar.BackgroundColor3 = Color3.fromHSV(0.33 * f, 0.85, 1)
+					end)
+				end
+				if it.tracer then
+					pcall(function() it.tracer.BackgroundColor3 = col end)
+				end
+			end
+		end
+	end
+	for p in pairs(ES.items) do
+		if not p.Parent then espDrop(p) end
+	end
+end
+
+local function espTracers()
+	local cam = workspace.CurrentCamera
+	if not S.ESP or not S.ESPTracer or not cam then
+		for _, it in pairs(ES.items) do
+			if it.tracer then it.tracer.Visible = false end
+		end
+		return
+	end
+	local vp = viewport()
+	local ox, oy = vp.X / 2, vp.Y - 2
+	for _, it in pairs(ES.items) do
+		local tr = it.tracer
+		if tr and tr.Parent then
+			local part = it.head
+			if part and part.Parent and it.dist <= S.ESPMaxDist then
+				local sp, on = cam:WorldToViewportPoint(part.Position)
+				if on then
+					local dx, dy = sp.X - ox, sp.Y - oy
+					tr.Visible = true
+					tr.Position = UDim2.fromOffset(ox, oy)
+					tr.Size = UDim2.fromOffset(S.ESPTracerWidth, math.sqrt(dx * dx + dy * dy))
+					tr.Rotation = math.deg(math.atan2(-dx, dy))
+				else
+					tr.Visible = false
+				end
+			else
+				tr.Visible = false
+			end
+		end
+	end
+end
+
+----------------------------------------------------------------
+-- CLICK TELEPORT
+----------------------------------------------------------------
+local function tpKeyHeld()
+	local ok, held = pcall(function() return UIS:IsKeyDown(S.ClickTPKey) end)
+	return ok and held or false
+end
+
+local function pointerOverUI()
+	local m = UIS:GetMouseLocation()
+	local function inside(f)
+		if not f or not f.Visible or not f.Parent then return false end
+		local p, s = f.AbsolutePosition, f.AbsoluteSize
+		return m.X >= p.X - 4 and m.X <= p.X + s.X + 4 and m.Y >= p.Y - 4 and m.Y <= p.Y + s.Y + 4
+	end
+	if inside(UI.win) then return true end
+	if inside(UI.mini) then return true end
+	if inside(UI.orb) then return true end
+	return false
+end
+
+local function mouseRay()
+	local cam = workspace.CurrentCamera
+	if not cam then return nil end
+	local m = plr:GetMouse()
+	local ok, ray = pcall(function() return cam:ScreenPointToRay(m.X, m.Y) end)
+	if ok then return ray end
+	return nil
+end
+
+local function touchRay(input)
+	local cam = workspace.CurrentCamera
+	if not cam then return nil end
+	local inset = GuiService:GetGuiInset()
+	local ok, ray = pcall(function()
+		return cam:ScreenPointToRay(input.Position.X - inset.X, input.Position.Y - inset.Y)
+	end)
+	if ok then return ray end
+	return nil
+end
+
+local function tpCast(ray)
+	if not ray then return nil end
+	local ignore = {}
+	if CH.char then table.insert(ignore, CH.char) end
+	if S.ClickTPIgnoreChars then
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p ~= plr and p.Character then table.insert(ignore, p.Character) end
+		end
+	end
+	if TP.fx then table.insert(ignore, TP.fx) end
+
+	local params = RaycastParams.new()
+	local okType = pcall(function() params.FilterType = Enum.RaycastFilterType.Exclude end)
+	if not okType then
+		pcall(function() params.FilterType = Enum.RaycastFilterType.Blacklist end)
+	end
+	params.FilterDescendantsInstances = ignore
+	params.IgnoreWater = true
+
+	for _ = 1, 12 do
+		local ok, res = pcall(function()
+			return workspace:Raycast(ray.Origin, ray.Direction * S.ClickTPRange, params)
+		end)
+		if not ok then return nil end
+		if not res then return nil end
+		local inst = res.Instance
+		local skip = false
+		if S.ClickTPSkipInvisible then
+			if inst:IsA("BasePart") then
+				if not inst.CanCollide or inst.Transparency >= 0.9 then skip = true end
+			elseif not inst:IsA("Terrain") then
+				skip = true
+			end
+		end
+		if not skip then return res end
+		table.insert(ignore, inst)
+		params.FilterDescendantsInstances = ignore
+	end
+	return nil
+end
+
+local function tpAlign(pos, normal)
+	local n = normal
+	if not n or n.Magnitude < 0.01 then n = Vector3.new(0, 1, 0) end
+	return CFrame.lookAt(pos, pos + n.Unit) * CFrame.Angles(0, math.rad(90), 0)
+end
+
+local function tpEnsurePreview()
+	if not TP.fx or not TP.fx.Parent then
+		TP.fx = new("Folder", {Name = TAG .. "FX"}, workspace)
+	end
+	if not TP.disc or not TP.disc.Parent then
+		TP.disc = new("Part", {
+			Name = TAG .. "Disc", Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(0.25, 7, 7), Anchored = true,
+			CanCollide = false, CanQuery = false, CanTouch = false,
+			CastShadow = false, Material = Enum.Material.Neon,
+			Color = T.neon, Transparency = 0.45,
+		}, TP.fx)
+	end
+	if not TP.orb or not TP.orb.Parent then
+		TP.orb = new("Part", {
+			Name = TAG .. "Orb", Shape = Enum.PartType.Ball,
+			Size = Vector3.new(1.1, 1.1, 1.1), Anchored = true,
+			CanCollide = false, CanQuery = false, CanTouch = false,
+			CastShadow = false, Material = Enum.Material.Neon,
+			Color = T.neon2, Transparency = 0.3,
+		}, TP.fx)
+	end
+end
+
+local function tpHidePreview()
+	if TP.disc then pcall(function() TP.disc.Transparency = 1 end) end
+	if TP.orb then pcall(function() TP.orb.Transparency = 1 end) end
+	TP.hover = nil
+end
+
+local function tpFlash(pos, normal)
+	if not S.ClickTPMarker then return end
+	if not TP.fx or not TP.fx.Parent then
+		TP.fx = new("Folder", {Name = TAG .. "FX"}, workspace)
+	end
+	local ring = new("Part", {
+		Name = TAG .. "Hit", Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(0.3, 3, 3), Anchored = true,
+		CanCollide = false, CanQuery = false, CanTouch = false,
+		CastShadow = false, Material = Enum.Material.Neon,
+		Color = T.neon, Transparency = 0.15,
+		CFrame = tpAlign(pos + normal * 0.08, normal),
+	}, TP.fx)
+	pcall(function()
+		TweenService:Create(ring, TweenInfo.new(0.55, Enum.EasingStyle.Quad), {
+			Size = Vector3.new(0.1, 16, 16), Transparency = 1,
+		}):Play()
+	end)
+	Debris:AddItem(ring, 0.7)
+end
+
+local function tpGo(pos, normal)
+	local char, root = CH.char, CH.root
+	if not char or not root then
+		toast("Нет персонажа", "danger")
+		return
+	end
+	local target = pos + Vector3.new(0, math.max(S.ClickTPHeight, 0), 0)
+	local before = root.Position
+	TP.last = target
+	TP.lastDist = (target - before).Magnitude
+	TP.count = TP.count + 1
+	TP.token = TP.token + 1
+	local myToken = TP.token
+
+	if S.ClickTPVehicle and isSeated() and ensureVeh() then
+		local scope = VH.root:FindFirstAncestorOfClass("Model")
+		local pv = scope and scope:GetPivot() or VH.root.CFrame
+		vehPivot(target - pv.Position)
+	else
+		local pv = char:GetPivot()
+		local rot = S.ClickTPKeepRot and (pv - pv.Position) or CFrame.new()
+		if S.ClickTPMode == "smooth" then
+			task.spawn(function()
+				local start = pv.Position
+				for i = 1, 8 do
+					if TP.token ~= myToken then return end
+					if not char.Parent then return end
+					local a = i / 8
+					local p = start:Lerp(target, a)
+					pcall(function() char:PivotTo(CFrame.new(p) * rot) end)
+					task.wait(0.014)
+				end
+			end)
+		else
+			local ok = pcall(function() char:PivotTo(CFrame.new(target) * rot) end)
+			if not ok then pcall(function() root.CFrame = CFrame.new(target) * rot end) end
+		end
+	end
+
+	tpFlash(pos, normal or Vector3.new(0, 1, 0))
+	blip("warp")
+	bump("clicktp")
+end
+
+local function tpNow()
+	local res = tpCast(mouseRay())
+	if not res then
+		toast("Под курсором нет поверхности", "warn")
+		return
+	end
+	tpGo(res.Position, res.Normal)
+end
+
+local function tpPreviewStep()
+	if not S.ClickTP or not S.ClickTPPreview or not tpKeyHeld() or pointerOverUI() then
+		tpHidePreview()
+		return
+	end
+	local res = tpCast(mouseRay())
+	TP.hover = res
+	if not res then
+		tpHidePreview()
+		return
+	end
+	tpEnsurePreview()
+	local pulse = 6.4 + math.sin(STAT.t * 6) * 0.9
+	pcall(function()
+		TP.disc.CFrame = tpAlign(res.Position + res.Normal * 0.06, res.Normal)
+		TP.disc.Size = Vector3.new(0.25, pulse, pulse)
+		TP.disc.Transparency = 0.42
+		TP.disc.Color = T.neon
+		TP.orb.CFrame = CFrame.new(res.Position + Vector3.new(0, S.ClickTPHeight, 0))
+		TP.orb.Transparency = 0.32
+		TP.orb.Color = T.neon2
+	end)
+end
+
+----------------------------------------------------------------
+-- ACTION REGISTRY
 ----------------------------------------------------------------
 do
 	local prio = 0
@@ -909,14 +1494,31 @@ do
 	end
 
 	def("walkspeed", {kind = "slider", group = "ХОДЬБА", label = "WalkSpeed", min = 0, max = 500, step = 1,
-		get = function() return S.WalkSpeed end,
-		set = function(v) S.WalkSpeed = v apply() end})
+		get = function() return S.WalkSpeed end, set = function(v) S.WalkSpeed = v apply() end})
 	def("jumppower", {kind = "slider", group = "ХОДЬБА", label = "JumpPower", min = 0, max = 500, step = 1,
-		get = function() return S.JumpPower end,
-		set = function(v) S.JumpPower = v apply() end})
-	def("hipheight", {kind = "slider", group = "ХОДЬБА", label = "HipHeight (рост)", min = -2, max = 12, step = 0.1,
+		get = function() return S.JumpPower end, set = function(v) S.JumpPower = v apply() end})
+	def("hipheight", {kind = "slider", group = "ХОДЬБА", label = "HipHeight (рост)",
+		min = function() return S.HipMin end,
+		max = function() return math.max(S.HipMax, 12) end,
+		step = 0.1,
 		get = function() return S.HipHeight end,
-		set = function(v) S.HipHeight = v S.HipTouched = true apply() end})
+		set = function(v)
+			S.HipHeight = math.clamp(v, S.HipMin, math.max(S.HipMax, 12))
+			S.HipTouched = true
+			apply()
+		end})
+	def("hipmax", {kind = "slider", group = "ХОДЬБА", label = "Порог роста (макс)", min = 12, max = 2000, step = 1,
+		get = function() return S.HipMax end,
+		set = function(v)
+			S.HipMax = v
+			if S.HipHeight > v then S.HipHeight = v S.HipTouched = true apply() end
+		end})
+	def("hipmin", {kind = "slider", group = "ХОДЬБА", label = "Порог роста (мин)", min = -200, max = 0, step = 1,
+		get = function() return S.HipMin end,
+		set = function(v)
+			S.HipMin = v
+			if S.HipHeight < v then S.HipHeight = v S.HipTouched = true apply() end
+		end})
 	def("loop", {kind = "toggle", group = "ХОДЬБА", label = "Ставить каждый кадр",
 		get = function() return S.Loop end, set = function(v) S.Loop = v end})
 	def("infjump", {kind = "toggle", group = "ХОДЬБА", label = "Бесконечный прыжок",
@@ -930,7 +1532,7 @@ do
 		get = function() return S.LockGravity end, set = function(v) S.LockGravity = v end})
 
 	def("velmode", {kind = "cycle", group = "VELOCITY", label = "РЕЖИМ",
-		options = {{"OFF", "off"}, {"VELOCITY", "velocity"}, {"CFRAME", "cframe"}, {"AUTO", "auto"}},
+		options = {{"OFF","off"},{"VELOCITY","velocity"},{"CFRAME","cframe"},{"AUTO","auto"}},
 		get = function() return S.VelMode end, set = function(v) setMode(v) end})
 	def("velspeed", {kind = "slider", group = "VELOCITY", label = "VelSpeed", min = 0, max = 500, step = 1,
 		get = function() return S.VelSpeed end, set = function(v) S.VelSpeed = v end})
@@ -963,15 +1565,23 @@ do
 			toast("Анкор и чужие констрейнты сняты", "warn")
 		end})
 
+	def("spin", {kind = "toggle", group = "SPIN", label = "SPIN (N)",
+		get = function() return S.Spin end,
+		set = function(v) S.Spin = v if not v then destroySpin() end end})
+	def("spinspeed", {kind = "slider", group = "SPIN", label = "SpinSpeed (°/сек)", min = 0, max = 5000, step = 10,
+		get = function() return S.SpinSpeed end, set = function(v) S.SpinSpeed = v end})
+	def("spinaxis", {kind = "cycle", group = "SPIN", label = "ОСЬ",
+		options = {{"YAW","yaw"},{"ROLL","roll"},{"PITCH","pitch"},{"ALL","all"}},
+		get = function() return S.SpinAxis end, set = function(v) S.SpinAxis = v end})
+	def("spinair", {kind = "toggle", group = "SPIN", label = "Только в воздухе",
+		get = function() return S.SpinInAirOnly end, set = function(v) S.SpinInAirOnly = v end})
+
 	def("vfly", {kind = "toggle", group = "VFLY", label = "VFLY (B)",
 		get = function() return S.VFly end, set = function(v) setVFly(v) end})
 	def("vflymode", {kind = "cycle", group = "VFLY", label = "ПОДЪЁМ",
-		options = {{"FORCE", "force"}, {"CFRAME", "cframe"}, {"AUTO", "auto"}},
+		options = {{"FORCE","force"},{"CFRAME","cframe"},{"AUTO","auto"}},
 		get = function() return S.VFlyMode end,
-		set = function(v)
-			S.VFlyMode = v
-			VH.stuck, VH.idle, VH.lastPos = 0, 0, nil
-		end})
+		set = function(v) S.VFlyMode = v VH.stuck, VH.idle, VH.lastPos = 0, 0, nil end})
 	def("vflyspeed", {kind = "slider", group = "VFLY", label = "VFlySpeed", min = 5, max = 600, step = 1,
 		get = function() return S.VFlySpeed end, set = function(v) S.VFlySpeed = v end})
 	def("vflyvertical", {kind = "slider", group = "VFLY", label = "VFlyVertical", min = 5, max = 400, step = 1,
@@ -1008,6 +1618,70 @@ do
 			toast("Запрошено владение симуляцией", "warn")
 		end})
 
+	def("esp", {kind = "toggle", group = "ESP", label = "ESP (K)",
+		get = function() return S.ESP end,
+		set = function(v) S.ESP = v if v then espUpdate() else espClear() end end})
+	def("espchams", {kind = "toggle", group = "ESP", label = "Чамсы (подсветка)",
+		get = function() return S.ESPChams end, set = function(v) S.ESPChams = v espUpdate() end})
+	def("espbox", {kind = "toggle", group = "ESP", label = "Боксы",
+		get = function() return S.ESPBox end, set = function(v) S.ESPBox = v espUpdate() end})
+	def("espname", {kind = "toggle", group = "ESP", label = "Ники",
+		get = function() return S.ESPName end, set = function(v) S.ESPName = v espUpdate() end})
+	def("esphealth", {kind = "toggle", group = "ESP", label = "Здоровье",
+		get = function() return S.ESPHealth end, set = function(v) S.ESPHealth = v espUpdate() end})
+	def("espdist", {kind = "toggle", group = "ESP", label = "Дистанция",
+		get = function() return S.ESPDist end, set = function(v) S.ESPDist = v espUpdate() end})
+	def("esptracer", {kind = "toggle", group = "ESP", label = "Трейсеры",
+		get = function() return S.ESPTracer end,
+		set = function(v) S.ESPTracer = v if not v then espTracers() end end})
+	def("espteam", {kind = "toggle", group = "ESP", label = "Не показывать тиммейтов",
+		get = function() return S.ESPTeamCheck end, set = function(v) S.ESPTeamCheck = v espUpdate() end})
+	def("espcolormode", {kind = "cycle", group = "ESP", label = "ЦВЕТ",
+		options = {{"TEAM","team"},{"CUSTOM","custom"},{"HEALTH","health"},{"DIST","distance"}},
+		get = function() return S.ESPColorMode end, set = function(v) S.ESPColorMode = v espUpdate() end})
+	def("esphue", {kind = "slider", group = "ESP", label = "Оттенок ESP", min = 0, max = 1, step = 0.01,
+		get = function() return S.ESPHue end, set = function(v) S.ESPHue = v espUpdate() end})
+	def("espmaxdist", {kind = "slider", group = "ESP", label = "Макс. дистанция", min = 50, max = 5000, step = 25,
+		get = function() return S.ESPMaxDist end, set = function(v) S.ESPMaxDist = v espUpdate() end})
+	def("espfill", {kind = "slider", group = "ESP", label = "Прозрачность заливки", min = 0, max = 1, step = 0.02,
+		get = function() return S.ESPFill end, set = function(v) S.ESPFill = v espUpdate() end})
+	def("espoutline", {kind = "slider", group = "ESP", label = "Прозрачность контура", min = 0, max = 1, step = 0.02,
+		get = function() return S.ESPOutline end, set = function(v) S.ESPOutline = v espUpdate() end})
+	def("esptextsize", {kind = "slider", group = "ESP", label = "Размер текста", min = 10, max = 26, step = 1,
+		get = function() return S.ESPTextSize end, set = function(v) S.ESPTextSize = v espUpdate() end})
+	def("esptracerwidth", {kind = "slider", group = "ESP", label = "Толщина трейсера", min = 1, max = 6, step = 1,
+		get = function() return S.ESPTracerWidth end, set = function(v) S.ESPTracerWidth = v end})
+	def("esprate", {kind = "slider", group = "ESP", label = "Обновлений в секунду", min = 1, max = 30, step = 1,
+		get = function() return S.ESPRate end, set = function(v) S.ESPRate = v end})
+
+	def("clicktp", {kind = "toggle", group = "ТЕЛЕПОРТ", label = "КЛИК-ТЕЛЕПОРТ",
+		get = function() return S.ClickTP end,
+		set = function(v) S.ClickTP = v if not v then tpHidePreview() end end})
+	def("clicktpmode", {kind = "cycle", group = "ТЕЛЕПОРТ", label = "РЕЖИМ",
+		options = {{"МГНОВЕННО","instant"},{"ПЛАВНО","smooth"}},
+		get = function() return S.ClickTPMode end, set = function(v) S.ClickTPMode = v end})
+	def("clicktpheight", {kind = "slider", group = "ТЕЛЕПОРТ", label = "Высота появления", min = 0, max = 60, step = 0.5,
+		get = function() return S.ClickTPHeight end, set = function(v) S.ClickTPHeight = v end})
+	def("clicktprange", {kind = "slider", group = "ТЕЛЕПОРТ", label = "Дальность луча", min = 50, max = 5000, step = 25,
+		get = function() return S.ClickTPRange end, set = function(v) S.ClickTPRange = v end})
+	def("clicktppreview", {kind = "toggle", group = "ТЕЛЕПОРТ", label = "Превью точки",
+		get = function() return S.ClickTPPreview end,
+		set = function(v) S.ClickTPPreview = v if not v then tpHidePreview() end end})
+	def("clicktpmarker", {kind = "toggle", group = "ТЕЛЕПОРТ", label = "Вспышка при прыжке",
+		get = function() return S.ClickTPMarker end, set = function(v) S.ClickTPMarker = v end})
+	def("clicktpignorechars", {kind = "toggle", group = "ТЕЛЕПОРТ", label = "Сквозь игроков",
+		get = function() return S.ClickTPIgnoreChars end, set = function(v) S.ClickTPIgnoreChars = v end})
+	def("clicktpskip", {kind = "toggle", group = "ТЕЛЕПОРТ", label = "Игнорировать невидимое",
+		get = function() return S.ClickTPSkipInvisible end, set = function(v) S.ClickTPSkipInvisible = v end})
+	def("clicktpvehicle", {kind = "toggle", group = "ТЕЛЕПОРТ", label = "Телепорт машины",
+		get = function() return S.ClickTPVehicle end, set = function(v) S.ClickTPVehicle = v end})
+	def("clicktpkeeprot", {kind = "toggle", group = "ТЕЛЕПОРТ", label = "Сохранять поворот",
+		get = function() return S.ClickTPKeepRot end, set = function(v) S.ClickTPKeepRot = v end})
+	def("clicktptouch", {kind = "toggle", group = "ТЕЛЕПОРТ", label = "Тап = ТП (тач)",
+		get = function() return S.ClickTPTouch end, set = function(v) S.ClickTPTouch = v end})
+	def("clicktpnow", {kind = "button", group = "ТЕЛЕПОРТ", label = "ТП К КУРСОРУ СЕЙЧАС", role = "neon",
+		fn = function() tpNow() end})
+
 	def("hidegui", {kind = "toggle", group = "GUI", label = "СКРЫТЬ ЧУЖИЕ GUI",
 		get = function() return S.HideGui end,
 		set = function(v) S.HideGui = v if not v then showGuis() end end})
@@ -1027,7 +1701,7 @@ do
 	def("keepcam", {kind = "toggle", group = "КАМЕРА", label = "Держать камеру",
 		get = function() return S.KeepCam end, set = function(v) S.KeepCam = v end})
 	def("firstperson", {kind = "cycle", group = "КАМЕРА", label = "КАМЕРА",
-		options = {{"CLASSIC", false}, {"FIRST PERSON", true}},
+		options = {{"CLASSIC",false},{"FIRST PERSON",true}},
 		get = function() return S.FirstPerson end,
 		set = function(v)
 			S.FirstPerson = v
@@ -1057,17 +1731,11 @@ do
 	for id, a in pairs(ACT) do
 		if a.set then
 			local raw = a.set
-			a.set = function(v)
-				bump(id)
-				raw(v)
-			end
+			a.set = function(v) bump(id) raw(v) end
 		end
 		if a.fn then
 			local raw = a.fn
-			a.fn = function(btn)
-				bump(id)
-				raw(btn)
-			end
+			a.fn = function(btn) bump(id) raw(btn) end
 		end
 	end
 end
@@ -1090,9 +1758,7 @@ miniSelection = function()
 	else
 		local arr = {}
 		for id, a in pairs(ACT) do
-			if not seen[id] then
-				arr[#arr + 1] = {id = id, n = RT.uses[id] or 0, p = a.prio}
-			end
+			if not seen[id] then arr[#arr + 1] = {id = id, n = RT.uses[id] or 0, p = a.prio} end
 		end
 		table.sort(arr, function(a, b)
 			if a.n ~= b.n then return a.n > b.n end
@@ -1107,12 +1773,8 @@ miniSelection = function()
 	return out
 end
 
-requestMini = function()
-	RT.miniDirty = true
-end
-
 ----------------------------------------------------------------
--- CONFIG STORAGE
+-- CONFIG
 ----------------------------------------------------------------
 local FS = {
 	write = writefile, read = readfile, isfile = isfile,
@@ -1138,7 +1800,7 @@ local function fingerprint()
 end
 
 local function serialize()
-	local data = {version = 8}
+	local data = {version = 10}
 	for _, k in ipairs(PLAIN) do data[k] = S[k] end
 	for _, k in ipairs(KEYFIELDS) do data[k] = S[k].Name end
 	for _, k in ipairs(LISTFIELDS) do
@@ -1186,9 +1848,7 @@ local function deserialize(data)
 	if type(data.uses) == "table" then
 		local clean = {}
 		for id, n in pairs(data.uses) do
-			if type(id) == "string" and type(n) == "number" and ACT[id] then
-				clean[id] = math.floor(n)
-			end
+			if type(id) == "string" and type(n) == "number" and ACT[id] then clean[id] = math.floor(n) end
 		end
 		RT.uses = clean
 	end
@@ -1197,13 +1857,9 @@ local function deserialize(data)
 		for _, p in ipairs(data.presets) do
 			if type(p) == "table" and type(p.name) == "string" then
 				table.insert(clean, {
-					name = p.name,
-					ws = tonumber(p.ws) or 16,
-					jp = tonumber(p.jp) or 50,
-					vel = tostring(p.vel or "off"),
-					fly = p.fly and true or false,
-					noclip = p.noclip and true or false,
-					vfly = p.vfly and true or false,
+					name = p.name, ws = tonumber(p.ws) or 16, jp = tonumber(p.jp) or 50,
+					vel = tostring(p.vel or "off"), fly = p.fly and true or false,
+					noclip = p.noclip and true or false, vfly = p.vfly and true or false,
 					vs = tonumber(p.vs) or 90,
 				})
 			end
@@ -1240,8 +1896,8 @@ local function saveConfig(silent)
 			blip("on")
 			toast(FS.ok and ("Сохранено: " .. FS.path) or "Сохранено в память сессии", FS.ok and "neon" or "warn")
 		end
-	else
-		if not silent then toast("Запись файла не удалась", "danger") end
+	elseif not silent then
+		toast("Запись файла не удалась", "danger")
 	end
 	return wrote
 end
@@ -1294,14 +1950,14 @@ ACT.savecfg.fn = function()
 end
 
 ----------------------------------------------------------------
--- WINDOW SHELL
+-- WINDOW
 ----------------------------------------------------------------
 local win = new("Frame", {
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = UDim2.fromScale(0.5, 0.5),
 	Size = UDim2.fromOffset(W, H),
 	BackgroundColor3 = T.panel, BackgroundTransparency = S.Alpha,
-	BorderSizePixel = 0, ZIndex = 1,
+	BorderSizePixel = 0, ZIndex = 2,
 }, screen)
 UI.win = win
 paint(win, "BackgroundColor3", "panel")
@@ -1309,7 +1965,6 @@ corner(win, 12)
 grad(win, "panel", "bg", 90)
 UI.winStroke = stroke(win, 1.5, "neon", 0.28)
 halo(win, 5, 0.74, 12, 1)
-halo(win, 12, 0.88, 12, 1)
 UI.winScale = new("UIScale", {Scale = 1}, win)
 
 do
@@ -1391,13 +2046,13 @@ do
 	}, logo), "TextColor3", "neon")
 
 	paint(new("TextLabel", {
-		Position = UDim2.fromOffset(50, 6), Size = UDim2.fromOffset(260, 18),
+		Position = UDim2.fromOffset(50, 6), Size = UDim2.fromOffset(280, 18),
 		BackgroundTransparency = 1, Text = "NEON://CTRL", Font = Enum.Font.Code,
 		TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2,
 	}, head), "TextColor3", "text")
-	paint(new("TextLabel", {
-		Position = UDim2.fromOffset(51, 25), Size = UDim2.fromOffset(320, 12),
-		BackgroundTransparency = 1, Text = "v8.0 RELEASE  ·  SMART MINI  ·  " .. lower(plr.Name),
+	UI.subTitle = paint(new("TextLabel", {
+		Position = UDim2.fromOffset(51, 25), Size = UDim2.fromOffset(360, 12),
+		BackgroundTransparency = 1, Text = "v10.0  ·  CLICK TP + ESP  ·  " .. lower(plr.Name),
 		Font = Enum.Font.Gotham, TextSize = 10,
 		TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2,
 	}, head), "TextColor3", "muted")
@@ -1440,7 +2095,7 @@ do
 	}, rail), "BackgroundColor3", "line")
 
 	local ind = new("Frame", {
-		Position = UDim2.fromOffset(2, 14), Size = UDim2.fromOffset(3, 24),
+		Position = UDim2.fromOffset(2, 12), Size = UDim2.fromOffset(3, 24),
 		BackgroundColor3 = T.neon, BorderSizePixel = 0, ZIndex = 4,
 	}, rail)
 	UI.indicator = ind
@@ -1522,11 +2177,11 @@ do
 		return l
 	end
 	UI.fState = fl(26, 74, "neon")
-	UI.fMode = fl(102, 190, "muted")
-	UI.fReal = fl(296, 118, "text")
-	UI.fFps = fl(418, 66, "muted")
-	UI.fPing = fl(488, 90, "muted")
-	UI.fHint = fl(582, 90, "line")
+	UI.fMode = fl(102, 250, "muted")
+	UI.fReal = fl(356, 110, "text")
+	UI.fFps = fl(470, 62, "muted")
+	UI.fPing = fl(536, 86, "muted")
+	UI.fHint = fl(626, 70, "line")
 end
 
 ----------------------------------------------------------------
@@ -1594,10 +2249,7 @@ toast = function(text, role, actionText, actionFn)
 	end
 	if count > 4 then
 		for _, c in ipairs(UI.toastBox:GetChildren()) do
-			if c:IsA("Frame") and c ~= outer then
-				c:Destroy()
-				break
-			end
+			if c:IsA("Frame") and c ~= outer then c:Destroy() break end
 		end
 	end
 	task.delay(3.6, function()
@@ -1635,19 +2287,19 @@ end
 local function uiSection(parent, text)
 	local row = rowBase(parent, 24)
 	paint(new("TextLabel", {
-		Size = UDim2.new(0, 200, 1, 0), BackgroundTransparency = 1,
+		Size = UDim2.new(0, 210, 1, 0), BackgroundTransparency = 1,
 		Text = "// " .. text, Font = Enum.Font.Code, TextSize = 11,
 		TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2,
 	}, row), "TextColor3", "neon")
 	grad(new("Frame", {
-		Position = UDim2.new(0, 206, 0.5, 0), Size = UDim2.new(1, -210, 0, 1),
+		Position = UDim2.new(0, 216, 0.5, 0), Size = UDim2.new(1, -220, 0, 1),
 		BackgroundColor3 = T.line, BorderSizePixel = 0, ZIndex = 2,
 	}, row), "line", "deep", 0)
 	reg(row, parent, text, function() end)
 end
 
 local function uiHint(parent, text)
-	local row = rowBase(parent, 32)
+	local row = rowBase(parent, 34)
 	paint(new("TextLabel", {
 		Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Text = text,
 		Font = Enum.Font.Gotham, TextSize = 11, TextWrapped = true,
@@ -1657,6 +2309,8 @@ local function uiHint(parent, text)
 end
 
 local function uiSlider(parent, label, min, max, step, get, set, compact)
+	local function lo() if type(min) == "function" then return min() end return min end
+	local function hi() if type(max) == "function" then return max() end return max end
 	local rowH = compact and MH.slider or 46
 	local fs = compact and 11 or 13
 	local bw = compact and 42 or 64
@@ -1726,28 +2380,31 @@ local function uiSlider(parent, label, min, max, step, get, set, compact)
 	stroke(knob, 1.5, "bg", 0)
 
 	local hit = new("TextButton", {
-		Position = UDim2.new(0, -4, 0, compact and 18 or 18),
-		Size = UDim2.new(1, 8, 0, 24), BackgroundTransparency = 1, Text = "",
-		AutoButtonColor = false, ZIndex = 5,
+		Position = UDim2.new(0, -4, 0, 18), Size = UDim2.new(1, 8, 0, 24),
+		BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 5,
 	}, row)
 
 	local sync
 	sync = function()
-		local v = math.clamp(get(), min, max)
-		local a = (v - min) / (max - min)
+		local mn, mx = lo(), hi()
+		if mx <= mn then mx = mn + 1 end
+		local v = math.clamp(get(), mn, mx)
+		local a = (v - mn) / (mx - mn)
 		fill.Size = UDim2.new(a, 0, 1, 0)
 		knob.Position = UDim2.new(a, 0, 0.5, 0)
 		if not box:IsFocused() then box.Text = fmt(v, step) end
 	end
 
 	local function commit(v)
-		set(math.clamp(v, min, max))
+		set(math.clamp(v, lo(), hi()))
 		if refresh then refresh() else sync() end
 	end
 
 	local function fromX(x)
+		local mn, mx = lo(), hi()
+		if mx <= mn then mx = mn + 1 end
 		local a = math.clamp((x - track.AbsolutePosition.X) / math.max(track.AbsoluteSize.X, 1), 0, 1)
-		local v = min + (max - min) * a
+		local v = mn + (mx - mn) * a
 		commit(math.floor(v / step + 0.5) * step)
 	end
 
@@ -2026,12 +2683,12 @@ end
 local function uiReadout(parent, label, fn)
 	local row = rowBase(parent, 22)
 	paint(new("TextLabel", {
-		Size = UDim2.new(0.55, 0, 1, 0), BackgroundTransparency = 1, Text = label,
+		Size = UDim2.new(0.5, 0, 1, 0), BackgroundTransparency = 1, Text = label,
 		Font = Enum.Font.Gotham, TextSize = 11,
 		TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2,
 	}, row), "TextColor3", "muted")
 	local val = paint(new("TextLabel", {
-		Position = UDim2.new(0.55, 0, 0, 0), Size = UDim2.new(0.45, -4, 1, 0),
+		Position = UDim2.new(0.5, 0, 0, 0), Size = UDim2.new(0.5, -4, 1, 0),
 		BackgroundTransparency = 1, Text = "-", Font = Enum.Font.Code, TextSize = 12,
 		TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 2,
 	}, row), "TextColor3", "neon")
@@ -2064,8 +2721,7 @@ local function makePage(id)
 	}, UI.holder), 4)
 	new("UIListLayout", {Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder}, p)
 	new("UIPadding", {
-		PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 12),
-		PaddingRight = UDim.new(0, 8),
+		PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 12), PaddingRight = UDim.new(0, 8),
 	}, p)
 	PAGES[id] = p
 	return p
@@ -2078,7 +2734,14 @@ do
 	uiChips(p, "walkspeed пресеты", {16, 50, 100, 250, 500}, ACT.walkspeed.set)
 	uiAct(p, "jumppower")
 	uiChips(p, "jumppower прыжок", {50, 100, 200, 350}, ACT.jumppower.set)
+
+	uiSection(p, "РОСТ / HIPHEIGHT")
 	uiAct(p, "hipheight")
+	uiChips(p, "hipheight рост пресеты", {0, 5, 15, 40, 100}, ACT.hipheight.set)
+	uiAct(p, "hipmax")
+	uiAct(p, "hipmin")
+	uiHint(p, "Порог поднимает планку ползунка роста до 2000. Значение можно вписать руками в поле справа.")
+
 	uiSection(p, "ПОВЕДЕНИЕ")
 	uiAct(p, "loop")
 	uiAct(p, "infjump")
@@ -2113,7 +2776,7 @@ do
 	uiAct(p, "flyspeed")
 	uiChips(p, "flyspeed полёт", {30, 60, 120, 250}, ACT.flyspeed.set)
 	uiAct(p, "flyvertical")
-	uiHint(p, "Space — вверх, LeftCtrl или C — вниз. Полёт работает даже при VelMode = OFF.")
+	uiHint(p, "Space — вверх, C — вниз. LeftCtrl тоже вниз, но если он назначен клавишей клик-телепорта, вниз работает только C.")
 	uiAct(p, "noclip")
 	uiAct(p, "breakjoints")
 	uiAct(p, "unfreeze")
@@ -2127,10 +2790,41 @@ do
 end
 
 do
+	local p = makePage("spin")
+	uiSection(p, "ВРАЩЕНИЕ")
+	uiAct(p, "spin")
+	uiHint(p, "SPIN крутит персонажа через BodyAngularVelocity с бесконечным моментом. AutoRotate отключается, движение и полёт продолжают работать.")
+	uiAct(p, "spinspeed")
+	uiChips(p, "spinspeed скорость вращения", {180, 720, 1440, 2880, 5000}, ACT.spinspeed.set)
+	uiSegment(p, "Ось вращения", ACT.spinaxis.options, ACT.spinaxis.get, ACT.spinaxis.set)
+	uiAct(p, "spinair")
+	uiSection(p, "КОМБО")
+	uiButton(p, ">> SPIN + FLY", "neon", function()
+		ACT.spin.set(true)
+		ACT.fly.set(true)
+		toast("Вращение в полёте включено", "neon")
+	end)
+	uiButton(p, ">> SPIN + VELOCITY AUTO", "info", function()
+		ACT.spin.set(true)
+		setMode("auto")
+		toast("Вращение + авто-движение", "info")
+	end)
+	uiButton(p, ">> ВЫКЛЮЧИТЬ ВРАЩЕНИЕ", "danger", function()
+		ACT.spin.set(false)
+		toast("Вращение остановлено", "danger")
+	end)
+	uiReadout(p, "скорость вращения", function()
+		if not S.Spin then return "выключено" end
+		return string.format("%.0f °/с · %.1f об/с", S.SpinSpeed, S.SpinSpeed / 360)
+	end)
+	uiReadout(p, "ось", function() return string.upper(S.SpinAxis) end)
+end
+
+do
 	local p = makePage("vfly")
 	uiSection(p, "ПОЛЁТ В МАШИНЕ")
 	uiAct(p, "vfly")
-	uiHint(p, "Сядь в машину и включи VFLY. WASD — по камере, Space вверх, LeftCtrl/C вниз, LeftShift — ускорение.")
+	uiHint(p, "Сядь в машину и включи VFLY. WASD — по камере, Space вверх, C вниз, LeftShift — ускорение.")
 	uiSegment(p, "Способ подъёма машины", ACT.vflymode.options, ACT.vflymode.get, ACT.vflymode.set)
 	uiAct(p, "vflyspeed")
 	uiChips(p, "vflyspeed машина", {50, 90, 180, 350}, ACT.vflyspeed.set)
@@ -2158,6 +2852,167 @@ do
 		return VH.method
 	end)
 	uiReadout(p, "скорость машины", function() return string.format("%.1f st/s", VH.speed) end)
+end
+
+do
+	local p = makePage("esp")
+	uiSection(p, "ОБЗОР ИГРОКОВ")
+	uiAct(p, "esp")
+	uiHint(p, "ESP рисует подсветку сквозь стены, боксы, ники, HP, дистанцию и трейсеры. Объекты создаются только для включённых опций и удаляются при выключении — лимит Highlight не забивается.")
+	uiSection(p, "ЧТО ПОКАЗЫВАТЬ")
+	uiAct(p, "espchams")
+	uiAct(p, "espbox")
+	uiAct(p, "espname")
+	uiAct(p, "esphealth")
+	uiAct(p, "espdist")
+	uiAct(p, "esptracer")
+	uiAct(p, "espteam")
+	uiSection(p, "ЦВЕТ")
+	uiSegment(p, "Режим окраски", ACT.espcolormode.options, ACT.espcolormode.get, ACT.espcolormode.set)
+	uiAct(p, "esphue")
+	uiSection(p, "ТОНКАЯ НАСТРОЙКА")
+	uiAct(p, "espmaxdist")
+	uiChips(p, "espmaxdist дальность", {200, 500, 1500, 5000}, ACT.espmaxdist.set)
+	uiAct(p, "espfill")
+	uiAct(p, "espoutline")
+	uiAct(p, "esptextsize")
+	uiAct(p, "esptracerwidth")
+	uiAct(p, "esprate")
+	uiSection(p, "ДЕЙСТВИЯ")
+	uiButton(p, ">> ПЕРЕСОБРАТЬ ESP", "neon", function()
+		espClear()
+		ES.err = nil
+		espUpdate()
+		toast("ESP пересобран", "neon")
+	end)
+	uiButton(p, ">> ПРОФИЛЬ «СКВОЗЬ СТЕНЫ»", "info", function()
+		S.ESP = true
+		S.ESPChams = true
+		S.ESPBox = false
+		S.ESPFill = 0.55
+		S.ESPOutline = 0
+		S.ESPName = true
+		S.ESPHealth = true
+		S.ESPDist = true
+		espUpdate()
+		toast("Профиль применён", "info")
+	end)
+	uiButton(p, ">> ПРОФИЛЬ «МИНИМАЛЬНЫЙ»", "muted", function()
+		S.ESP = true
+		S.ESPChams = false
+		S.ESPBox = true
+		S.ESPName = true
+		S.ESPHealth = false
+		S.ESPDist = true
+		S.ESPTracer = false
+		espUpdate()
+		toast("Минимальный профиль применён", "muted")
+	end)
+	uiButton(p, ">> ВЫКЛЮЧИТЬ ESP", "danger", function()
+		ACT.esp.set(false)
+		toast("ESP выключен и очищен", "danger")
+	end)
+	uiReadout(p, "отслеживается игроков", function()
+		local n = 0
+		for _ in pairs(ES.items) do n = n + 1 end
+		return tostring(n)
+	end)
+	uiReadout(p, "ближайший игрок", function()
+		local best, bd = nil, math.huge
+		for p2, it in pairs(ES.items) do
+			if it.dist < bd then best, bd = p2, it.dist end
+		end
+		if not best then return "—" end
+		return string.format("%s · %.0f m", best.Name, bd)
+	end)
+	uiReadout(p, "последняя ошибка ESP", function() return ES.err or "нет" end)
+	uiReadout(p, "игроков на сервере", function() return tostring(#Players:GetPlayers() - 1) end)
+end
+
+do
+	local p = makePage("tp")
+	uiSection(p, "ТЕЛЕПОРТ ПО КЛИКУ")
+	uiAct(p, "clicktp")
+	uiHint(p, "Зажми клавишу ниже и кликни ЛКМ по любой поверхности — персонаж окажется там. Пока клавиша зажата, неоновый круг показывает точку приземления.")
+	local keyRow = new("TextButton", {
+		Size = UDim2.new(1, -6, 0, 38), BackgroundColor3 = T.surface,
+		BackgroundTransparency = 0.25, Text = "", AutoButtonColor = false,
+		BorderSizePixel = 0, LayoutOrder = ord(p), ZIndex = 2,
+	}, p)
+	paint(keyRow, "BackgroundColor3", "surface")
+	corner(keyRow, 8)
+	local kst = stroke(keyRow, 1, "neon", 0.35)
+	paint(new("TextLabel", {
+		Position = UDim2.fromOffset(10, 0), Size = UDim2.new(1, -150, 1, 0),
+		BackgroundTransparency = 1, Text = "Клавиша-модификатор (зажать)",
+		Font = Enum.Font.GothamBold, TextSize = 13,
+		TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 3,
+	}, keyRow), "TextColor3", "text")
+	local keyChip = new("TextLabel", {
+		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0),
+		Size = UDim2.fromOffset(126, 24), BackgroundColor3 = T.deep,
+		Text = S.ClickTPKey.Name, Font = Enum.Font.Code, TextSize = 12,
+		BorderSizePixel = 0, ZIndex = 3,
+	}, keyRow)
+	paint(keyChip, "BackgroundColor3", "deep")
+	corner(keyChip, 6)
+	stroke(keyChip, 1, "neon", 0.3)
+	keyRow.MouseEnter:Connect(function() kst.Transparency = 0.05 end)
+	keyRow.MouseLeave:Connect(function() kst.Transparency = 0.35 end)
+	keyRow.MouseButton1Click:Connect(function()
+		RT.capturing = "ClickTPKey"
+		blip("on")
+		refresh()
+	end)
+	local keySync = function()
+		if RT.capturing == "ClickTPKey" then
+			keyChip.Text = "НАЖМИ..."
+			keyChip.TextColor3 = T.warn
+		else
+			keyChip.Text = S.ClickTPKey.Name
+			keyChip.TextColor3 = tpKeyHeld() and T.warn or T.neon
+		end
+	end
+	reg(keyRow, p, "клавиша телепорта модификатор ctrl", keySync)
+	keySync()
+
+	uiSection(p, "ПАРАМЕТРЫ ПРЫЖКА")
+	uiSegment(p, "Режим перемещения", ACT.clicktpmode.options, ACT.clicktpmode.get, ACT.clicktpmode.set)
+	uiAct(p, "clicktpheight")
+	uiChips(p, "clicktpheight высота", {0, 4, 10, 25}, ACT.clicktpheight.set)
+	uiAct(p, "clicktprange")
+	uiChips(p, "clicktprange дальность", {300, 1200, 2500, 5000}, ACT.clicktprange.set)
+
+	uiSection(p, "ПОДСКАЗКИ И ЦЕЛЬ")
+	uiAct(p, "clicktppreview")
+	uiAct(p, "clicktpmarker")
+	uiAct(p, "clicktpskip")
+	uiAct(p, "clicktpignorechars")
+	uiAct(p, "clicktpkeeprot")
+	uiAct(p, "clicktpvehicle")
+	uiAct(p, "clicktptouch")
+	uiAct(p, "clicktpnow")
+
+	uiSection(p, "ТЕЛЕМЕТРИЯ")
+	uiReadout(p, "клавиша зажата", function()
+		if not S.ClickTP then return "выключено" end
+		return tpKeyHeld() and "ДА — кликни по миру" or "нет"
+	end)
+	uiReadout(p, "точка под курсором", function()
+		local h = TP.hover
+		if not h then return "—" end
+		return string.format("%.0f / %.0f / %.0f", h.Position.X, h.Position.Y, h.Position.Z)
+	end)
+	uiReadout(p, "поверхность", function()
+		local h = TP.hover
+		if not h or not h.Instance then return "—" end
+		return h.Instance.Name
+	end)
+	uiReadout(p, "последний прыжок", function()
+		if not TP.last then return "—" end
+		return string.format("%.0f studs", TP.lastDist)
+	end)
+	uiReadout(p, "всего телепортов", function() return tostring(TP.count) end)
 end
 
 do
@@ -2217,12 +3072,11 @@ do
 	end)
 end
 
----------------- 06 MINI EDITOR ----------------
 do
 	local p = makePage("mini")
 	uiSection(p, "РЕЖИМ СОСТАВА")
 	uiSegment(p, "Как собирать мини-панель",
-		{{"AUTO · ПО ЧАСТОТЕ", "auto"}, {"MANUAL · ВРУЧНУЮ", "manual"}},
+		{{"AUTO · ПО ЧАСТОТЕ","auto"},{"MANUAL · ВРУЧНУЮ","manual"}},
 		function() return S.MiniMode end,
 		function(v)
 			S.MiniMode = v
@@ -2232,15 +3086,13 @@ do
 			rebuildMini()
 			toast(v == "auto" and "AUTO: панель сама выносит частые функции" or "MANUAL: состав задаёшь ты", "neon")
 		end)
-	uiHint(p, "AUTO считает каждое нажатие любой функции и держит в мини-панели самые используемые. Закреплённые (PIN) остаются всегда.")
+	uiHint(p, "AUTO считает каждое нажатие любой функции и держит в мини самые используемые. Закреплённые (PIN) остаются всегда.")
 	uiSlider(p, "Сколько функций в AUTO", 3, 16, 1,
 		function() return S.MiniCount end,
 		function(v) S.MiniCount = v rebuildMini() end)
 	uiToggle(p, "Показывать мини-панель", function() return S.MiniShow end, function(v) setMiniOpen(v) end)
-	uiToggle(p, "Свернуть в заголовок", function() return S.MiniFold end,
-		function(v) S.MiniFold = v layoutMini() end)
-	uiToggle(p, "Заблокировать перемещение", function() return S.MiniLock end,
-		function(v) S.MiniLock = v layoutMini() end)
+	uiToggle(p, "Свернуть в заголовок", function() return S.MiniFold end, function(v) S.MiniFold = v layoutMini() end)
+	uiToggle(p, "Заблокировать перемещение", function() return S.MiniLock end, function(v) S.MiniLock = v layoutMini() end)
 
 	uiSection(p, "БЫСТРЫЕ ДЕЙСТВИЯ")
 	uiButton(p, ">> ПЕРЕСОБРАТЬ ПАНЕЛЬ", "neon", function()
@@ -2248,20 +3100,30 @@ do
 		toast("Мини-панель пересобрана", "neon")
 	end)
 	uiButton(p, ">> ЗАПОЛНИТЬ MANUAL ИЗ ТОП", "info", function()
-		local top = {}
 		local arr = {}
-		for id, a in pairs(ACT) do
-			arr[#arr + 1] = {id = id, n = RT.uses[id] or 0, p = a.prio}
-		end
+		for id, a in pairs(ACT) do arr[#arr + 1] = {id = id, n = RT.uses[id] or 0, p = a.prio} end
 		table.sort(arr, function(a, b)
 			if a.n ~= b.n then return a.n > b.n end
 			return a.p < b.p
 		end)
+		local top = {}
 		for i = 1, math.min(#arr, S.MiniCount) do top[i] = arr[i].id end
 		S.MiniItems = top
 		S.MiniMode = "manual"
 		rebuildMini()
-		toast("Топ перенесён в MANUAL — правь список ниже", "info")
+		toast("Топ перенесён в MANUAL", "info")
+	end)
+	uiButton(p, ">> НАБОР «МОБИЛЬНОСТЬ»", "warn", function()
+		S.MiniMode = "manual"
+		S.MiniItems = {"clicktp","clicktpheight","walkspeed","fly","flyspeed","noclip","velmode","blink"}
+		rebuildMini()
+		toast("Набор мобильности в мини-панели", "warn")
+	end)
+	uiButton(p, ">> НАБОР «БОЙ» (SPIN + ESP)", "warn", function()
+		S.MiniMode = "manual"
+		S.MiniItems = {"spin","spinspeed","esp","espchams","esptracer","walkspeed","fly","noclip"}
+		rebuildMini()
+		toast("Боевой набор в мини-панели", "warn")
 	end)
 	uiButton(p, ">> ОЧИСТИТЬ СПИСОК MANUAL", "warn", function()
 		S.MiniItems = {}
@@ -2303,7 +3165,7 @@ do
 	uiReadout(p, "закреплено", function() return tostring(#S.MiniPins) end)
 
 	uiSection(p, "СОСТАВ ПАНЕЛИ")
-	uiCycle(p, "ФИЛЬТР", {{"ВСЕ", "all"}, {"ТОЛЬКО В МИНИ", "active"}, {"ТОП-10", "top"}},
+	uiCycle(p, "ФИЛЬТР", {{"ВСЕ","all"},{"ТОЛЬКО В МИНИ","active"},{"ТОП-10","top"}},
 		function() return RT.editorFilter end,
 		function(v)
 			RT.editorFilter = v
@@ -2321,15 +3183,11 @@ do
 			if c:IsA("GuiObject") then c:Destroy() end
 		end
 		local mx = 1
-		for _, v in pairs(RT.uses) do
-			if v > mx then mx = v end
-		end
+		for _, v in pairs(RT.uses) do if v > mx then mx = v end end
 		RT.maxUses = mx
 
 		local arr = {}
-		for id, a in pairs(ACT) do
-			arr[#arr + 1] = {id = id, a = a, n = RT.uses[id] or 0}
-		end
+		for id, a in pairs(ACT) do arr[#arr + 1] = {id = id, a = a, n = RT.uses[id] or 0} end
 		table.sort(arr, function(x, y)
 			if x.n ~= y.n then return x.n > y.n end
 			return x.a.prio < y.a.prio
@@ -2358,8 +3216,7 @@ do
 				}, row), "TextColor3", "text")
 				paint(new("TextLabel", {
 					Position = UDim2.fromOffset(10, 22), Size = UDim2.new(1, -150, 0, 12),
-					BackgroundTransparency = 1,
-					Text = a.group .. " · " .. string.upper(a.kind),
+					BackgroundTransparency = 1, Text = a.group .. " · " .. string.upper(a.kind),
 					Font = Enum.Font.Code, TextSize = 9,
 					TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 3,
 				}, row), "TextColor3", "muted")
@@ -2406,24 +3263,18 @@ do
 				local pinBtn, pinSt = small("PIN", -84, 32, "warn")
 
 				local function isPinned()
-					for _, x in ipairs(S.MiniPins) do
-						if x == id then return true end
-					end
+					for _, x in ipairs(S.MiniPins) do if x == id then return true end end
 					return false
 				end
 				local function listIndex()
-					for i, x in ipairs(S.MiniItems) do
-						if x == id then return i end
-					end
+					for i, x in ipairs(S.MiniItems) do if x == id then return i end end
 					return nil
 				end
 
 				pinBtn.MouseButton1Click:Connect(function()
 					blip("on")
 					local idx = nil
-					for i, x in ipairs(S.MiniPins) do
-						if x == id then idx = i end
-					end
+					for i, x in ipairs(S.MiniPins) do if x == id then idx = i end end
 					if idx then
 						table.remove(S.MiniPins, idx)
 						toast("Откреплено: " .. a.label, "muted")
@@ -2444,11 +3295,8 @@ do
 						toast("Режим переключён на MANUAL", "info")
 					end
 					local idx = listIndex()
-					if idx then
-						table.remove(S.MiniItems, idx)
-					else
-						table.insert(S.MiniItems, id)
-					end
+					if idx then table.remove(S.MiniItems, idx)
+					else table.insert(S.MiniItems, id) end
 					rebuildMini()
 				end)
 
@@ -2476,8 +3324,7 @@ do
 				local sync = function()
 					local n = RT.uses[id] or 0
 					usesLbl.Text = "×" .. n
-					local mx2 = math.max(RT.maxUses, 1)
-					barFill.Size = UDim2.new(math.clamp(n / mx2, 0, 1), 0, 1, 0)
+					barFill.Size = UDim2.new(math.clamp(n / math.max(RT.maxUses, 1), 0, 1), 0, 1, 0)
 					local inMini = RT.miniSet[id] == true
 					rst.Color = inMini and T.neon or T.line
 					rst.Transparency = inMini and 0.2 or 0.6
@@ -2516,10 +3363,8 @@ do
 		function() return S.Alpha end, function(v) S.Alpha = v UI.win.BackgroundTransparency = v end)
 	uiSlider(p, "Масштаб окна", 0.6, 1.4, 0.05,
 		function() return S.Scale end, function(v) S.Scale = v fitScale() end)
-	uiToggle(p, "Скан-линии", function() return S.Scan end,
-		function(v) S.Scan = v UI.scan.Visible = v end)
-	uiToggle(p, "Сетка на фоне", function() return S.Grid end,
-		function(v) S.Grid = v UI.grid.Visible = v end)
+	uiToggle(p, "Скан-линии", function() return S.Scan end, function(v) S.Scan = v UI.scan.Visible = v end)
+	uiToggle(p, "Сетка на фоне", function() return S.Grid end, function(v) S.Grid = v UI.grid.Visible = v end)
 	uiButton(p, ">> СЛУЧАЙНАЯ ТЕМА", "info", function()
 		S.Hue = math.random()
 		S.Glow = 0.6 + math.random() * 0.8
@@ -2530,8 +3375,7 @@ do
 	end)
 
 	uiSection(p, "ЗВУК")
-	uiToggle(p, "Звуки интерфейса", function() return S.Sound end,
-		function(v) S.Sound = v syncHeader() end)
+	uiToggle(p, "Звуки интерфейса", function() return S.Sound end, function(v) S.Sound = v syncHeader() end)
 	uiSlider(p, "Громкость", 0, 1, 0.05,
 		function() return S.Volume end, function(v) S.Volume = v syncSounds() end)
 
@@ -2549,8 +3393,17 @@ do
 	end)
 
 	uiSection(p, "КЛАВИШИ")
-	uiHint(p, "Клик по строке → нажми нужную клавишу. ESC — отмена.")
-	local function keyRow(label, field)
+	uiHint(p, "Клик по строке → нажми нужную клавишу. ESC — отмена. Конфликты подсвечиваются предупреждением.")
+	local function keyConflict(field)
+		local k = S[field]
+		for _, f in ipairs(KEYFIELDS) do
+			if f ~= field and S[f] == k then return f end
+		end
+		return nil
+	end
+	UI.keyConflict = keyConflict
+
+	local function keyRowFor(label, field)
 		local row = new("TextButton", {
 			Size = UDim2.new(1, -6, 0, 34), BackgroundColor3 = T.surface,
 			BackgroundTransparency = 1, Text = "", AutoButtonColor = false,
@@ -2578,7 +3431,7 @@ do
 				chip.TextColor3 = T.warn
 			else
 				chip.Text = S[field].Name
-				chip.TextColor3 = T.neon
+				chip.TextColor3 = keyConflict(field) and T.danger or T.neon
 			end
 		end
 		row.MouseEnter:Connect(function()
@@ -2597,13 +3450,16 @@ do
 		reg(row, p, label .. " клавиша бинд", sync)
 		sync()
 	end
-	keyRow("Показать / скрыть панель", "KeyToggle")
-	keyRow("Мини-панель вкл / выкл", "KeyMini")
-	keyRow("Velocity вкл / выкл", "KeyVel")
-	keyRow("Полёт вкл / выкл", "KeyFly")
-	keyRow("VFLY вкл / выкл", "KeyVFly")
-	keyRow("Блинк вперёд", "KeyBlink")
-	keyRow("Разморозка", "KeyUnfreeze")
+	keyRowFor("Показать / скрыть панель", "KeyToggle")
+	keyRowFor("Мини-панель вкл / выкл", "KeyMini")
+	keyRowFor("Velocity вкл / выкл", "KeyVel")
+	keyRowFor("Полёт вкл / выкл", "KeyFly")
+	keyRowFor("VFLY вкл / выкл", "KeyVFly")
+	keyRowFor("SPIN вкл / выкл", "KeySpin")
+	keyRowFor("ESP вкл / выкл", "KeyESP")
+	keyRowFor("Клик-телепорт (зажать)", "ClickTPKey")
+	keyRowFor("Блинк вперёд", "KeyBlink")
+	keyRowFor("Разморозка", "KeyUnfreeze")
 	uiButton(p, ">> СБРОС КЛАВИШ", "info", function()
 		for _, k in ipairs(KEYFIELDS) do S[k] = DEFAULTS[k] end
 		RT.capturing = nil
@@ -2629,8 +3485,7 @@ do
 	uiReadout(p, "состояние", function() return RT.dirty and "ЕСТЬ ИЗМЕНЕНИЯ" or "СОХРАНЕНО" end)
 	uiToggle(p, "Авто-сохранение изменений", function() return S.AutoSave end,
 		function(v) S.AutoSave = v if v then saveConfig(true) end end)
-	uiToggle(p, "Загружать при запуске", function() return S.AutoLoad end,
-		function(v) S.AutoLoad = v end)
+	uiToggle(p, "Загружать при запуске", function() return S.AutoLoad end, function(v) S.AutoLoad = v end)
 	uiButton(p, ">> СОХРАНИТЬ СЕЙЧАС", "neon", function() saveConfig(false) end)
 	uiButton(p, ">> ЗАГРУЗИТЬ ИЗ ФАЙЛА", "info", function() loadConfig(false) end)
 	local delArmed = false
@@ -2664,6 +3519,9 @@ do
 			b.Text = ">> СБРОСИТЬ ВСЕ НАСТРОЙКИ"
 			setVFly(false)
 			setMode("off")
+			destroySpin()
+			espClear()
+			tpHidePreview()
 			for k, v in pairs(DEFAULTS) do
 				if type(v) == "table" then
 					local copy = {}
@@ -2859,8 +3717,7 @@ do
 		if nm == "" then nm = "ПРЕСЕТ " .. tostring(#RT.presets + 1) end
 		table.insert(RT.presets, {
 			name = string.upper(nm), ws = S.WalkSpeed, jp = S.JumpPower,
-			vel = S.VelMode, fly = S.Fly, noclip = S.Noclip,
-			vfly = S.VFly, vs = S.VFlySpeed,
+			vel = S.VelMode, fly = S.Fly, noclip = S.Noclip, vfly = S.VFly, vs = S.VFlySpeed,
 		})
 		nameBox.Text = ""
 		renderPresets()
@@ -2887,7 +3744,7 @@ do
 		Name = "MiniPanel", Position = UDim2.fromOffset(S.MiniX, S.MiniY),
 		Size = UDim2.fromOffset(S.MiniW, 200),
 		BackgroundColor3 = T.panel, BackgroundTransparency = S.MiniAlpha,
-		BorderSizePixel = 0, ClipsDescendants = false, ZIndex = 5,
+		BorderSizePixel = 0, ZIndex = 5,
 	}, screen)
 	UI.mini = mini
 	paint(mini, "BackgroundColor3", "panel")
@@ -2956,9 +3813,7 @@ do
 		AutomaticCanvasSize = Enum.AutomaticSize.None, ZIndex = 2,
 	}, mini), 4)
 	UI.miniBody = body
-	UI.miniList = new("UIListLayout", {
-		Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder,
-	}, body)
+	UI.miniList = new("UIListLayout", {Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder}, body)
 	new("UIPadding", {
 		PaddingTop = UDim.new(0, 7), PaddingBottom = UDim.new(0, 8),
 		PaddingRight = UDim.new(0, 6), PaddingLeft = UDim.new(0, 2),
@@ -3013,13 +3868,13 @@ do
 	end
 
 	rebuildMini = function()
-		local body = UI.miniBody
-		if not body then return end
-		local keepY = body.CanvasPosition.Y
-		for _, c in ipairs(body:GetChildren()) do
+		local mbody = UI.miniBody
+		if not mbody then return end
+		local keepY = mbody.CanvasPosition.Y
+		for _, c in ipairs(mbody:GetChildren()) do
 			if c:IsA("GuiObject") then c:Destroy() end
 		end
-		RT.orders[body] = 0
+		RT.orders[mbody] = 0
 
 		local sel = miniSelection()
 		RT.miniSel = sel
@@ -3027,32 +3882,29 @@ do
 		for _, id in ipairs(sel) do RT.miniSet[id] = true end
 		RT.miniSig = table.concat(sel, ",")
 		RT.miniDirty = false
-		RT.miniBuildAt = os.clock()
 
 		if #sel == 0 then
-			local lbl = paint(new("TextLabel", {
+			paint(new("TextLabel", {
 				Size = UDim2.new(1, 0, 0, 34), BackgroundTransparency = 1,
 				Text = "панель пуста — выбери функции", Font = Enum.Font.Gotham,
 				TextSize = 11, TextWrapped = true, LayoutOrder = 1, ZIndex = 2,
-			}, body), "TextColor3", "muted")
-			uiButton(body, "НАСТРОИТЬ СОСТАВ", "neon", function()
+			}, mbody), "TextColor3", "muted")
+			uiButton(mbody, "НАСТРОИТЬ СОСТАВ", "neon", function()
 				setOpen(true)
 				setTab("mini")
 			end, true)
 		else
-			for _, id in ipairs(sel) do
-				uiAct(body, id, true)
-			end
+			for _, id in ipairs(sel) do uiAct(mbody, id, true) end
 		end
 
 		local content = 15
-		for _, c in ipairs(body:GetChildren()) do
+		for _, c in ipairs(mbody:GetChildren()) do
 			if c:IsA("GuiObject") then content = content + c.Size.Y.Offset + 5 end
 		end
-		body.CanvasSize = UDim2.fromOffset(0, content)
+		mbody.CanvasSize = UDim2.fromOffset(0, content)
 		layoutMini()
-		local maxY = math.max(0, content - body.AbsoluteSize.Y)
-		body.CanvasPosition = Vector2.new(0, math.clamp(keepY, 0, maxY))
+		local maxY = math.max(0, content - mbody.AbsoluteSize.Y)
+		mbody.CanvasPosition = Vector2.new(0, math.clamp(keepY, 0, maxY))
 		if refresh then refresh() end
 	end
 
@@ -3120,9 +3972,7 @@ do
 		end)
 	end
 
-	bind(UI.miniList:GetPropertyChangedSignal("AbsoluteContentSize"), function()
-		layoutMini()
-	end)
+	bind(UI.miniList:GetPropertyChangedSignal("AbsoluteContentSize"), function() layoutMini() end)
 end
 
 ----------------------------------------------------------------
@@ -3132,13 +3982,16 @@ do
 	local TABS = {
 		{"move", "01", "ХОДЬБА"},
 		{"fly", "02", "VELOCITY"},
-		{"vfly", "03", "VFLY"},
-		{"gui", "04", "GUI"},
-		{"cam", "05", "КАМЕРА"},
-		{"mini", "06", "МИНИ"},
-		{"ui", "07", "ИНТЕРФЕЙС"},
-		{"cfg", "08", "КОНФИГ"},
-		{"pre", "09", "ПРЕСЕТЫ"},
+		{"spin", "03", "SPIN"},
+		{"vfly", "04", "VFLY"},
+		{"esp", "05", "ESP"},
+		{"tp", "06", "ТЕЛЕПОРТ"},
+		{"gui", "07", "GUI"},
+		{"cam", "08", "КАМЕРА"},
+		{"mini", "09", "МИНИ"},
+		{"ui", "10", "ИНТЕРФЕЙС"},
+		{"cfg", "11", "КОНФИГ"},
+		{"pre", "12", "ПРЕСЕТЫ"},
 	}
 	UI.tabs = {}
 
@@ -3163,7 +4016,7 @@ do
 		if not RT.searching then
 			for i, t in ipairs(UI.tabs) do
 				if t.id == id then
-					tw(UI.indicator, 0.25, {Position = UDim2.fromOffset(2, 8 + (i - 1) * 40 + 6)}, Enum.EasingStyle.Back)
+					tw(UI.indicator, 0.25, {Position = UDim2.fromOffset(2, 8 + (i - 1) * 36 + 4)}, Enum.EasingStyle.Back)
 				end
 			end
 			local p = PAGES[id]
@@ -3177,8 +4030,8 @@ do
 
 	for i, t in ipairs(TABS) do
 		local b = new("TextButton", {
-			Position = UDim2.fromOffset(8, 8 + (i - 1) * 40),
-			Size = UDim2.new(1, -16, 0, 36), BackgroundColor3 = T.surface,
+			Position = UDim2.fromOffset(8, 8 + (i - 1) * 36),
+			Size = UDim2.new(1, -16, 0, 32), BackgroundColor3 = T.surface,
 			BackgroundTransparency = 1, Text = "", AutoButtonColor = false,
 			BorderSizePixel = 0, ZIndex = 2,
 		}, UI.rail)
@@ -3186,11 +4039,11 @@ do
 		corner(b, 8)
 		local st = stroke(b, 1, "line", 0.85)
 		local badge = paint(new("TextLabel", {
-			Position = UDim2.fromOffset(10, 0), Size = UDim2.fromOffset(24, 36),
+			Position = UDim2.fromOffset(9, 0), Size = UDim2.fromOffset(24, 32),
 			BackgroundTransparency = 1, Text = t[2], Font = Enum.Font.Code, TextSize = 11, ZIndex = 2,
 		}, b), "TextColor3", "muted")
 		local lbl = paint(new("TextLabel", {
-			Position = UDim2.fromOffset(38, 0), Size = UDim2.new(1, -44, 1, 0),
+			Position = UDim2.fromOffset(37, 0), Size = UDim2.new(1, -43, 1, 0),
 			BackgroundTransparency = 1, Text = t[3], Font = Enum.Font.GothamBold, TextSize = 12,
 			TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2,
 		}, b), "TextColor3", "muted")
@@ -3215,7 +4068,7 @@ do
 	end
 
 	local ub = new("TextButton", {
-		Position = UDim2.new(0, 8, 1, -40), Size = UDim2.new(1, -16, 0, 30),
+		Position = UDim2.new(0, 8, 1, -38), Size = UDim2.new(1, -16, 0, 30),
 		BackgroundColor3 = T.surface, Text = "ВЫГРУЗИТЬ", Font = Enum.Font.GothamBold,
 		TextSize = 11, AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 2,
 	}, UI.rail)
@@ -3275,20 +4128,15 @@ local function applySearch(q)
 	PAGES.find.Visible = RT.searching
 	UI.paintTabs()
 end
-bind(UI.searchBox:GetPropertyChangedSignal("Text"), function()
-	applySearch(UI.searchBox.Text)
-end)
+bind(UI.searchBox:GetPropertyChangedSignal("Text"), function() applySearch(UI.searchBox.Text) end)
 
 refresh = function()
 	if RT.refreshing then return end
 	RT.refreshing = true
 	for i = #RT.syncs, 1, -1 do
 		local e = RT.syncs[i]
-		if e.row and not e.row.Parent then
-			table.remove(RT.syncs, i)
-		else
-			pcall(e.fn)
-		end
+		if e.row and not e.row.Parent then table.remove(RT.syncs, i)
+		else pcall(e.fn) end
 	end
 	for i = #RT.readouts, 1, -1 do
 		if not RT.readouts[i].lbl.Parent then table.remove(RT.readouts, i) end
@@ -3405,10 +4253,12 @@ applyAll = function()
 	configure()
 	if CH.lv and not S.Fly then CH.lv.Enabled = false end
 	setNoclip(S.Noclip)
+	if not S.Spin then destroySpin() end
 	if not S.VFly then
 		destroyVehMovers()
 		restoreVehCollide()
 	end
+	if not S.ClickTP then tpHidePreview() end
 	if S.LockGravity then pcall(function() workspace.Gravity = S.Gravity end) end
 	pcall(function() workspace.CurrentCamera.FieldOfView = S.FOV end)
 	pcall(function()
@@ -3416,6 +4266,7 @@ applyAll = function()
 		plr.CameraMaxZoomDistance = S.ZoomMax
 	end)
 	apply()
+	if S.ESP then espUpdate() else espClear() end
 	fitScale()
 	UI.mini.Visible = S.MiniShow
 	rebuildMini()
@@ -3434,13 +4285,17 @@ unload = function()
 	RT.conns = {}
 	pcall(function() if CH.lv then CH.lv:Destroy() end end)
 	pcall(function() if CH.att then CH.att:Destroy() end end)
+	destroySpin()
 	destroyVehMovers()
 	restoreVehCollide()
+	espClear()
+	pcall(function() if TP.fx then TP.fx:Destroy() end end)
 	pcall(function()
 		if CH.hum then
 			CH.hum.WalkSpeed = 16
 			CH.hum.UseJumpPower = true
 			CH.hum.JumpPower = 50
+			CH.hum.AutoRotate = true
 		end
 	end)
 	pcall(function() workspace.Gravity = 196.2 end)
@@ -3487,8 +4342,13 @@ bind(UIS.InputBegan, function(input, gpe)
 	if RT.capturing then
 		if input.KeyCode ~= Enum.KeyCode.Unknown then
 			if input.KeyCode ~= Enum.KeyCode.Escape then
-				S[RT.capturing] = input.KeyCode
+				local field = RT.capturing
+				S[field] = input.KeyCode
 				toast("Назначено: " .. input.KeyCode.Name, "neon")
+				local conflict = UI.keyConflict and UI.keyConflict(field)
+				if conflict then
+					toast("Конфликт клавиш — проверь бинды", "warn")
+				end
 			end
 			RT.capturing = nil
 			refresh()
@@ -3510,7 +4370,6 @@ bind(UIS.InputBegan, function(input, gpe)
 		setMode(S.VelMode == "off" and MV.lastMode or "off")
 		toast("Движение: " .. string.upper(S.VelMode), "neon")
 	elseif k == S.KeyFly then
-		bump("fly")
 		ACT.fly.set(not S.Fly)
 		refresh()
 		toast("Полёт: " .. (S.Fly and "ON" or "OFF"), "neon")
@@ -3522,6 +4381,14 @@ bind(UIS.InputBegan, function(input, gpe)
 		else
 			toast("VFLY: " .. (S.VFly and "ON" or "OFF"), "neon")
 		end
+	elseif k == S.KeySpin then
+		ACT.spin.set(not S.Spin)
+		refresh()
+		toast("SPIN: " .. (S.Spin and (math.floor(S.SpinSpeed) .. " °/с") or "OFF"), S.Spin and "warn" or "muted")
+	elseif k == S.KeyESP then
+		ACT.esp.set(not S.ESP)
+		refresh()
+		toast("ESP: " .. (S.ESP and "ON" or "OFF"), S.ESP and "info" or "muted")
 	elseif k == S.KeyBlink then
 		bump("blink")
 		blink()
@@ -3531,6 +4398,25 @@ bind(UIS.InputBegan, function(input, gpe)
 		clearForeign()
 		toast("Персонаж разморожен", "warn")
 	end
+end)
+
+bind(UIS.InputBegan, function(input, gpe)
+	if not S.ClickTP then return end
+	local isMouse = input.UserInputType == Enum.UserInputType.MouseButton1
+	local isTouch = input.UserInputType == Enum.UserInputType.Touch and S.ClickTPTouch
+	if not isMouse and not isTouch then return end
+	if RT.capturing then return end
+	if UIS:GetFocusedTextBox() then return end
+	if gpe then return end
+	if pointerOverUI() then return end
+	if isMouse and not tpKeyHeld() then return end
+	local ray = isMouse and mouseRay() or touchRay(input)
+	local res = tpCast(ray)
+	if not res then
+		toast("Под курсором нет поверхности", "warn")
+		return
+	end
+	tpGo(res.Position, res.Normal)
 end)
 
 bind(UIS.JumpRequest, function()
@@ -3557,6 +4443,7 @@ end
 bind(plr.CharacterAdded, function(c)
 	destroyVehMovers()
 	restoreVehCollide()
+	destroySpin()
 	VH.root = nil
 	bindChar(c)
 	task.wait(0.15)
@@ -3566,6 +4453,26 @@ bind(plr.CharacterAdded, function(c)
 	refresh()
 	toast("Респавн — значения восстановлены", "info")
 end)
+
+bind(Players.PlayerRemoving, function(p) espDrop(p) end)
+bind(Players.PlayerAdded, function(p)
+	bind(p.CharacterAdded, function()
+		if S.ESP then
+			task.wait(0.4)
+			espUpdate()
+		end
+	end)
+end)
+for _, p in ipairs(Players:GetPlayers()) do
+	if p ~= plr then
+		bind(p.CharacterAdded, function()
+			if S.ESP then
+				task.wait(0.4)
+				espUpdate()
+			end
+		end)
+	end
+end
 
 local function hookCamera()
 	local cam = workspace.CurrentCamera
@@ -3586,6 +4493,7 @@ bind(RunService.Stepped, guard(function(_, dt)
 	local d = math.min(dt, 0.1)
 	movementStep(d)
 	vflyStep(d)
+	spinStep()
 end))
 
 bind(RunService.Heartbeat, guard(function(dt)
@@ -3614,13 +4522,19 @@ bind(RunService.Heartbeat, guard(function(dt)
 		STAT.lastPos, STAT.real = nil, 0
 	end
 
+	ES.acc = ES.acc + dt
+	if ES.acc >= 1 / math.max(S.ESPRate, 1) then
+		ES.acc = 0
+		espUpdate()
+	end
+
 	STAT.slowAcc = STAT.slowAcc + dt
 	if STAT.slowAcc >= 0.15 then
 		STAT.slowAcc = 0
 		if S.HideGui then hideGuis() end
 		if S.Noclip then setNoclip(true) end
 		if S.BreakJoints and (S.VelMode ~= "off" or S.Fly) and not seated then clearForeign() end
-		if S.KeepCam then fixCamera() end
+		if S.KeepCam and not S.Spin then fixCamera() end
 		if S.VFlyAuto then
 			if seated and not S.VFly then setVFly(true)
 			elseif not seated and S.VFly then setVFly(false) end
@@ -3660,6 +4574,9 @@ bind(RunService.RenderStepped, guard(function(dt)
 		STAT.frames, STAT.fpsAcc = 0, 0
 	end
 
+	espTracers()
+	tpPreviewStep()
+
 	if UI.win.Visible then
 		if S.Scan then
 			UI.sweep.Position = UDim2.fromOffset(0, ((STAT.t * 70) % (H + 140)) - 140)
@@ -3675,12 +4592,15 @@ bind(RunService.RenderStepped, guard(function(dt)
 	STAT.statAcc = STAT.statAcc + dt
 	if STAT.statAcc >= 0.2 then
 		STAT.statAcc = 0
-		local active = (S.VelMode ~= "off") or S.Fly or S.VFly
+		local active = (S.VelMode ~= "off") or S.Fly or S.VFly or S.Spin or S.ESP
 		UI.fState.Text = active and "АКТИВЕН" or "ГОТОВ"
 		UI.fState.TextColor3 = active and T.neon or T.muted
 		local mt = "MODE " .. string.upper(S.VelMode)
 		if S.Fly then mt = mt .. " +FLY" end
 		if S.VFly then mt = mt .. " +VFLY" end
+		if S.Spin then mt = mt .. " +SPIN" end
+		if S.ESP then mt = mt .. " +ESP" end
+		if S.ClickTP and tpKeyHeld() then mt = mt .. " +TP" end
 		UI.fMode.Text = mt
 		UI.fReal.Text = string.format("REAL %.1f st/s", STAT.real)
 		UI.fFps.Text = "FPS " .. tostring(STAT.fps)
@@ -3723,14 +4643,14 @@ end
 
 task.delay(0.35, function()
 	blip("tab")
-	toast("v8 READY · " .. S.KeyMini.Name .. " — мини · вкладка 06 МИНИ — состав", "neon")
+	toast("v10 READY · " .. S.ClickTPKey.Name .. " + ЛКМ — телепорт · K — ESP", "neon")
 end)
 
 ENV[ID] = {
 	gui = screen, mini = UI.mini, conns = RT.conns, settings = S, uses = RT.uses,
-	unload = unload, save = saveConfig, load = loadConfig,
-	rebuildMini = rebuildMini,
+	unload = unload, save = saveConfig, load = loadConfig, rebuildMini = rebuildMini,
 	toggleMini = function() setMiniOpen(not S.MiniShow) end,
+	teleport = tpNow,
 }
 
-print("[NEON v8] RShift окно · M мини · V velocity · F полёт · B VFLY · G блинк · H разморозка · вкладка 06 МИНИ = редактор состава")
+print("[NEON v10] RShift окно · M мини · V velocity · F полёт · B VFLY · N SPIN · K ESP · " .. S.ClickTPKey.Name .. "+ЛКМ телепорт · G блинк · H разморозка")
